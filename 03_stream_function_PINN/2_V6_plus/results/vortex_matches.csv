@@ -1,0 +1,16 @@
+H_W,model,seed,region,rotation,status,center_error_m
+1.5,V6 PINN,0,lower-right,CW,missing,
+1.5,V6 PINN,0,lower-left,CCW,missing,
+1.5,V6 PINN,0,lower-right,CCW,missing,
+1.5,V6 PINN,0,upper/interior,CW,matched,0.07392537637472404
+1.5,V6 PINN,0,secondary-vortex region,CCW,extra,
+1.5,V6 PINN,0,upper/interior,CCW,extra,
+1.6,V6 PINN,0,lower-left,CW,missing,
+1.6,V6 PINN,0,lower-right,CW,missing,
+1.6,V6 PINN,0,secondary-vortex region,CCW,matched,0.18067873011122057
+1.6,V6 PINN,0,upper/interior,CW,matched,0.08421513623273968
+1.6,V6 PINN,0,upper/interior,CCW,extra,
+1.8,V6 PINN,0,lower-left,CW,matched,0.06641457304202356
+1.8,V6 PINN,0,lower-right,CW,matched,0.07003763406589505
+1.8,V6 PINN,0,secondary-vortex region,CCW,matched,0.061723516151725125
+1.8,V6 PINN,0,upper/interior,CW,matched,0.09951215265499574

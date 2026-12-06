@@ -1,0 +1,1 @@
+best_step=23500 stopped_at=26500 best_val_mse=1.3972881577302184e-05 train_s=377.839225354

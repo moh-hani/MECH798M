@@ -1,0 +1,101 @@
+import os
+os.environ['OPENBLAS_NUM_THREADS']='1';os.environ['OMP_NUM_THREADS']='1'
+import numpy as np,pandas as pd,json,time,argparse
+from pathlib import Path
+from scipy.io import savemat
+p=argparse.ArgumentParser();p.add_argument('csv');p.add_argument('output');p.add_argument('--steps',type=int,default=6000);p.add_argument('--seed',type=int,default=0);p.add_argument('--phys_lo',type=float,default=None);p.add_argument('--phys_hi',type=float,default=None);p.add_argument('--exclude',type=float,default=0.0);p.add_argument('--plateau',action='store_true');p.add_argument('--lr0',type=float,default=1e-3);p.add_argument('--lr_min',type=float,default=2e-5);p.add_argument('--reduce_patience',type=int,default=1500);p.add_argument('--stop_patience',type=int,default=4000);p.add_argument('--models',default='MLP,PINN');a=p.parse_args()
+out=Path(a.output);out.mkdir(parents=True,exist_ok=True)
+d=pd.read_csv(a.csv);d=d[np.isclose(d.time_s,100)].copy()
+assert not d.duplicated(['H_W','x','y']).any()
+d.loc[d.H_W==1.5,'split']='regression'
+train=d[d.split=='train'].copy();val=d[d.split=='validation'];test=d[d.split.isin(['regression','test'])]
+assert len(train) and len(val) and len(test)
+# Vorticity labels: centered finite differences on training grids, excluding edges.
+vs=[]
+for ar,g in train.groupby('H_W'):
+ x=np.sort(g.x.unique());y=np.sort(g.y.unique());U=g.pivot(index='y',columns='x',values='u').values;V=g.pivot(index='y',columns='x',values='v').values
+ omega=(V[1:-1,2:]-V[1:-1,:-2])/(2*(x[1]-x[0]))-(U[2:,1:-1]-U[:-2,1:-1])/(2*(y[1]-y[0]))
+ xx,yy=np.meshgrid(x[1:-1],y[1:-1]);vs.append(np.c_[xx.ravel(),yy.ravel(),np.full(xx.size,ar),omega.ravel()])
+vort=np.vstack(vs);X=train[['x','y','H_W']].values;Y=train[['u','v']].values;VX=val[['x','y','H_W']].values;VY=val[['u','v']].values;ars=train.H_W.unique()
+def samp_ar(r,n):
+ out=np.empty(0)
+ while out.size<n:
+  c=r.uniform(a.phys_lo,a.phys_hi,2*n)
+  if a.exclude>0: c=c[np.min(np.abs(c[:,None]-np.array([1.5,1.6,1.8])[None]),1)>a.exclude]
+  out=np.r_[out,c]
+ return out[:n]
+def feat(x):return np.c_[2*x[:,0]-1,2*x[:,1]/x[:,2]-1,(x[:,2]-1)/.2]
+def forward(x,w,b):
+ a=[feat(x)]
+ for i in range(3):a.append(np.tanh(a[-1]@w[i]+b[i]))
+ a.append(a[-1]@w[3]+b[3]);return a
+def back(a,e,w):
+ gw=[];gb=[]
+ for i in reversed(range(4)):
+  gw.append(a[i].T@e);gb.append(e.sum(0))
+  if i:e=(e@w[i].T)*(1-a[i]**2)
+ return gw[::-1]+gb[::-1]
+def train_model(physics):
+ rng=np.random.default_rng(a.seed);dims=[3,64,64,64,3];w=[rng.normal(0,np.sqrt(2/(i+j)),(i,j)) for i,j in zip(dims[:-1],dims[1:])];b=[np.zeros(n) for n in dims[1:]];params=w+b;m=[np.zeros_like(p) for p in params];v=[np.zeros_like(p) for p in params]
+ h=.002;dx=np.array([h,0,0]);dy=np.array([0,h,0]);n=128;best=np.inf;hist=[];start=time.perf_counter()
+ # Fixed prospective weights, do not tune using regression/test cases.
+ lc,lb,lm,lw=.01,.1,.005,.002
+ lr_now=a.lr0;plat_best=np.inf;last_imp=0;last_red=0;stopped=a.steps
+ for k in range(1,a.steps+1):
+  ids=rng.choice(len(X),256,replace=False);xx=X[ids];yy=Y[ids];r=np.random.default_rng(a.seed*100000+k)
+  if a.phys_lo is None: ar=r.choice(ars,n)
+  else: ar=samp_ar(r,n)
+  z=r.uniform(.005,.995,(n,2));z[:,1]*=ar
+  # half collocation samples concentrate near bottom and sides.
+  z[:n//4,0]=r.uniform(.005,.15,n//4);z[n//4:n//2,0]=r.uniform(.85,.995,n//4);z[:n//2,1]=r.uniform(.005,.25,n//2)*ar[:n//2]
+  c=np.c_[z,ar];ar2=r.choice(ars,n) if a.phys_lo is None else samp_ar(r,n);t=r.uniform(.012,.988,n);side=r.integers(0,4,n);bd=np.c_[np.where(side==0,0,np.where(side==1,1,t)),np.where(side==2,0,np.where(side==3,ar2,t*ar2)),ar2];target=np.c_[side==3,np.zeros(n)]
+  vt=vort[r.choice(len(vort),n,replace=False)];zv=vt[:,:3]
+  stencil=[c,c+dx,c-dx,c+dy,c-dy,zv+dx,zv-dx,zv+dy,zv-dy]
+  a0=forward(np.vstack([xx,bd]+stencil) if physics else xx,w,b);o=a0[-1];g=np.zeros_like(o);g[:256,:2]=2*(o[:256,:2]-yy)/yy.size
+  if physics:
+   g[256:256+n,:2]=lb*2*(o[256:256+n,:2]-target)/target.size
+   C,P,M,Q,N,A,B,D,E=np.split(o[256+n:],9);gx=(P-M)/(2*h);gy=(Q-N)/(2*h);lap=(P+M+Q+N-4*C)/h**2
+   u=C[:,0];vv=C[:,1];R=u[:,None]*gx[:,:2]+vv[:,None]*gy[:,:2]+np.c_[gx[:,2],gy[:,2]]-.01*lap[:,:2]
+   div=gx[:,0]+gy[:,1];dr=2*lm*R/R.size;dd=2*lc*div/n
+   gc=np.zeros_like(C);gc[:,0]=(dr*gx[:,:2]).sum(1);gc[:,1]=(dr*gy[:,:2]).sum(1);gc[:,:2]+=dr*.04/h**2
+   # Pressure gauge: fix mean pressure on sampled interior (only derivative is physical).
+   gc[:,2]+=.0001*2*C[:,2].mean()/n
+   gxg=np.zeros_like(C);gyg=np.zeros_like(C);gxg[:,:2]=dr*u[:,None];gyg[:,:2]=dr*vv[:,None];gxg[:,2]=dr[:,0];gyg[:,2]=dr[:,1];gxg[:,0]+=dd;gyg[:,1]+=dd
+   lg=np.zeros_like(C);lg[:,:2]=-.01*dr/h**2
+   om=(A[:,1]-B[:,1]-D[:,0]+E[:,0])/(2*h);og=2*lw*(om-vt[:,3])/n/(2*h)
+   ga=np.zeros_like(C);gd=np.zeros_like(C);ga[:,1]=og;gd[:,0]=-og
+   g[256+n:]=np.vstack([gc,gxg/(2*h)+lg,-gxg/(2*h)+lg,gyg/(2*h)+lg,-gyg/(2*h)+lg,ga,-ga,gd,-gd])
+  grad=back(a0,g,w);lr=lr_now if a.plateau else .0002+.0008*(1+np.cos(np.pi*k/a.steps))/2
+  for j,(p,gg) in enumerate(zip(params,grad)):
+   m[j]=.9*m[j]+.1*gg;v[j]=.999*v[j]+.001*gg**2;p-=lr*(m[j]/(1-.9**k))/(np.sqrt(v[j]/(1-.999**k))+1e-8)
+  if k%100==0 or k==a.steps:
+   score=np.mean((forward(VX,w,b)[-1][:,:2]-VY)**2);hist.append([k,float(score)])
+   if score<best:best=score;bp=[p.copy() for p in params];step=k
+   if a.plateau:
+    if score<plat_best*(1-1e-3):plat_best=score;last_imp=k
+    if k-last_imp>=a.reduce_patience and k-last_red>=a.reduce_patience:lr_now*=.5;last_red=k;hist[-1].append(lr_now)
+    if lr_now<a.lr_min or k-step>=a.stop_patience:stopped=k;break
+ name='V5_PINN' if physics else 'V5_MLP';w,b=bp[:4],bp[4:];elapsed=time.perf_counter()-start
+ savemat(out/(name+'.mat'),{**{f'W{i+1}':p for i,p in enumerate(w)},**{f'b{i+1}':p for i,p in enumerate(b)}})
+ pd.DataFrame([h[:2]+[h[2] if len(h)>2 else np.nan] for h in hist],columns=['step','validation_mse','lr_halved_to']).to_csv(out/(name+'_history.csv'),index=False)
+ print(name,elapsed,'best',step,'stopped',stopped,best,flush=True);open(out/(name+'_stop.txt'),'w').write(f'best_step={step} stopped_at={stopped} best_val_mse={best} train_s={elapsed}\n');return w,b,elapsed,step
+models={n:train_model(p) for n,p in [('MLP',False),('PINN',True)] if n in a.models.split(',')}
+results=[];metrics=[]
+for ar,g in test.groupby('H_W'):
+ T=g[['x','y','H_W']].values;ref=g[['u','v']].values;g=g.copy()
+ for name,(w,b,elapsed,step) in models.items():
+  pred=forward(T,w,b)[-1]
+  times=[]
+  for _ in range(21):
+   start=time.perf_counter();forward(T,w,b);times.append(time.perf_counter()-start)
+  h=.002;dx=np.array([h,0,0]);dy=np.array([0,h,0])
+  P,M,Q,N=[forward(T+z,w,b)[-1] for z in (dx,-dx,dy,-dy)]
+  gx=(P-M)/(2*h);gy=(Q-N)/(2*h)
+  div=gx[:,0]+gy[:,1]
+  err=pred[:,:2]-ref;g[name+'_u']=pred[:,0];g[name+'_v']=pred[:,1]
+  # Corner region: lower 25% and outer quarters in width.
+  corner=(T[:,1]<.25*ar)&((T[:,0]<.25)|(T[:,0]>.75))
+  metrics.append(dict(H_W=ar,split=g.split.iloc[0],model=name,vector_rmse=float(np.sqrt(np.mean(np.sum(err**2,1)))),corner_rmse=float(np.sqrt(np.mean(np.sum(err[corner]**2,1)))),relative_l2=float(100*np.linalg.norm(err)/np.linalg.norm(ref)),training_s=elapsed,checkpoint=step,seed=a.seed,inference_ms=1000*np.median(times[1:]),div_rms=float(np.sqrt(np.mean(div**2))),rmse_u=float(np.sqrt(np.mean(err[:,0]**2))),rmse_v=float(np.sqrt(np.mean(err[:,1]**2))),r2_u=float(1-np.sum(err[:,0]**2)/np.sum((ref[:,0]-ref[:,0].mean())**2)),r2_v=float(1-np.sum(err[:,1]**2)/np.sum((ref[:,1]-ref[:,1].mean())**2))))
+ results.append(g)
+pd.concat(results).to_csv(out/'predictions.csv',index=False);pd.DataFrame(metrics).to_csv(out/'metrics.csv',index=False)
+print(pd.DataFrame(metrics).to_string(index=False))

@@ -1,0 +1,253 @@
+\documentclass{article}
+\usepackage[preprint,nonatbib]{neurips_2025}
+\makeatletter
+\renewcommand{\@noticestring}{MECH 798M research paper, American University of Beirut, December 2026.}
+\makeatother
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,graphicx,booktabs,tabularx,array,url}
+\usepackage[hidelinks]{hyperref}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{float,longtable}
+\graphicspath{{figures/}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\vel}{\mathbf{u}}
+\newcommand{\psim}{\ensuremath{\psi}-PINN}
+\newcommand{\unit}{\,\mathrm{m\,s^{-1}}}
+% ---- Repository link ----
+\newcommand{\repourl}{\url{https://github.com/moh-hani/MECH798M}}
+\renewcommand{\topfraction}{.9}\renewcommand{\bottomfraction}{.6}\renewcommand{\textfraction}{.1}\renewcommand{\floatpagefraction}{.75}\setcounter{topnumber}{3}\setcounter{totalnumber}{5}
+\setlength{\textfloatsep}{10pt plus 2pt minus 3pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+
+\title{When Low Velocity Error Hides the Wrong Vortex:\\Geometry Extrapolation in Lid-Driven Cavity Flow}
+\author{Rami Hassbini\\American University of Beirut\\\texttt{rmh02@mail.aub.edu} \And Mohammad Hani Alwaw\\American University of Beirut\\\texttt{maa357@mail.aub.edu}}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+Our first comparison suggested that adding physics penalties improved a neural surrogate for cavity flow. Training the same data-only baseline longer reversed that result. It also exposed a more consequential problem: the model with the lowest velocity error could miss the secondary vortex. We study steady two-dimensional lid-driven cavities at Reynolds number 100 using OpenFOAM fields from 16 geometries. We compare a data-only multilayer perceptron, a conventional physics-informed network and a streamfunction network, using three seeds per model. The data-only network has the lowest whole-field error at aspect ratios 1.5 and 1.6. At 1.8, the streamfunction model reduces mean vector RMSE from 18.2 to 13.3\,mm/s and slow-flow error from 9.4 to 3.2\,mm/s. Across the three geometries it locates the secondary vortex within 0.1\,m in seven of nine runs, against none for the data-only model, and its tracer occupancy matches OpenFOAM under a fixed advection protocol. The deepest cavity remains difficult: only one of the three streamfunction runs locates its secondary vortex within tolerance. The results show how baseline training, exact conservation and the choice of metric change the conclusions of a geometry-transfer study.
+\end{abstract}
+
+\section{Introduction}
+We started with an engineering question about street canyons: if the street keeps its width and the buildings get taller, how does the recirculation change? Canyon geometry controls ventilation \cite{oke}. We moved to a closed lid-driven cavity to control the forcing and change one geometric parameter at a time, the aspect ratio $g=H/W$. The moving lid drives a primary vortex; in deeper cavities a much weaker counter-rotating vortex forms beneath it. That weak vortex made the benchmark more revealing than we expected.
+
+We first treated whole-field velocity RMSE as the measure of success. Under a fixed training budget, a physics-informed neural network (PINN) won. The advantage disappeared when both networks were trained to convergence, yet the data-only model still predicted the lower vortex poorly. This forced two separate questions: how well does a model reconstruct velocity, and does the reconstruction preserve the circulation and local volume balance that transport depends on?
+
+\textbf{Research question.} Trained on CFD fields for $g=0.7$--$1.3$, can a network predict the flow at $g=1.5$, $1.6$ and $1.8$; does physics help, as loss penalties or built into the output; and is RMSE the right criterion? \textbf{Contributions.} (i) A 16-geometry OpenFOAM dataset with a geometry-wise split and a mesh study. (ii) A three-seed comparison of a data-only MLP, a conventional PINN and a streamfunction PINN (\psim) with explicit inductive biases and documented tuning. (iii) Evidence that an early PINN advantage was a training-budget artefact, and that the useful physics is the physics applied where no labels exist. (iv) Slow-flow, vortex-centre, divergence and tracer diagnostics that reverse the RMSE ranking for transport-relevant quantities. Negative results that changed the design are kept: a stronger data-only baseline, a Fourier-feature control that improved validation and worsened extrapolation, and cases where exact continuity still left a displaced vortex.
+
+\section{Related work}
+The PINN formulation of Raissi et al.~\cite{raissi} trains a network on differential-equation residuals alongside observations. For laminar incompressible flow, Rao et al.~\cite{rao} used a mixed-variable formulation whose network outputs a streamfunction, so continuity holds automatically; our \psim{} adopts this output with a pressure-free vorticity-transport residual. Sun et al.~\cite{sun} built geometry-conditioned flow surrogates with boundary conditions embedded in the network, which motivates our geometry input and hard wall envelopes. The cavity has been used to benchmark neural operators on OpenFOAM data with RMSE as the criterion \cite{rocha}; we show that RMSE alone can select the wrong model. Takao and Ii \cite{takao} adapt a PINN to new cavity shapes by coordinate transformation and fine-tuning; we instead ask what a frozen geometry-conditioned model does when queried directly. Residual-point sampling studies \cite{wu} motivate placing physics points on unlabelled geometries. Matching target derivatives in addition to values (Sobolev training \cite{czarnecki}) motivates the vorticity target used in both physics-informed models.
+
+\section{Data}
+\label{sec:data}
+\textbf{Flow.} Let $\Omega_g=[0,W]\times[0,H]$ with $W=1$\,m. The lid speed is $U=1\unit$ and $\nu=0.01\,\mathrm{m^2\,s^{-1}}$, so $Re=100$. For velocity $\vel=(u,v)$ and kinematic pressure $p$,
+\begin{equation}
+\nabla\cdot\vel=0,\qquad (\vel\cdot\nabla)\vel+\nabla p-\nu\nabla^2\vel=0, \label{eq:ns}
+\end{equation}
+with $(u,v)=(U,0)$ on the lid and no slip elsewhere. The velocity jumps at the two upper corners.
+
+\textbf{CFD reference.} We generated uniform meshes with \texttt{blockMesh}, checked them with \texttt{checkMesh} and ran \texttt{icoFoam} from rest to 100\,s. All 16 cases on $80\times80$ cells met a final-snapshot RMS velocity-change criterion of $10^{-5}\unit$, so the final state is used as the steady reference (102{,}400 cell-centre records, no missing values). At $g=1.0$ and $1.5$ the relative differences between the $80^2$ and $160^2$ grids were 2.43\% and 2.96\%; cells within 0.05\,m of the lid corners (under 0.4\% of the domain) produced 67--85\% of that difference, while the bottom-corner eddies were mesh-converged. The mesh study did not include $g=1.8$.
+
+\textbf{Split and handling.} We partitioned whole geometries (Table~\ref{tab:split}); no cell of a validation or evaluation geometry enters training. Validation selects checkpoints and stopping. Inputs are scaled so that corresponding positions align across cavities (Section~\ref{sec:bias}); velocities are used in m/s without rescaling because the lid fixes their scale. Vorticity labels $\omega_{\mathrm{CFD}}$ are central differences of the training fields. The $g=1.5$ case had informed earlier project stages and serves as a regression geometry; $1.6$ and $1.8$ lie farther beyond the labelled range. Physics points of the final PINNs span $g\in[0.7,2.0]$, so the study tests transfer outside the \emph{labelled} range with equation information available there. Development experiments also inspected the evaluation geometries (Appendix~\ref{app:log}), which rules out a strong claim of a blind final test.
+
+\begin{table}[t]
+\centering\small
+\caption{Geometry split (cells on the $80\times80$ grid).}\label{tab:split}
+\begin{tabular}{llr}
+\toprule
+Role & Aspect ratios $g$ & Cells\\
+\midrule
+Training & 0.70, 0.80, 0.85, 0.95, 1.00, 1.05, 1.15, 1.20, 1.25, 1.30 & 64{,}000\\
+Validation & 0.90, 1.10, 1.35 & 19{,}200\\
+Evaluation & 1.50, 1.60, 1.80 & 19{,}200\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Methods}
+\subsection{Inductive biases}
+\label{sec:bias}
+All final networks are fully connected with four 96-unit $\tanh$ layers. Write $\xi=x/W$, $\eta=y/H$. Table~\ref{tab:bias} lists what each model assumes about the solution and how the assumption is encoded. The models differ in how many of these assumptions are exact, approximate or absent, and the comparison is designed around that difference.
+
+\begin{table}[t]
+\centering\small
+\caption{Inductive biases and how they are encoded (\checkmark\ exact by construction, $\approx$ soft penalty, -- absent).}\label{tab:bias}
+\begin{tabularx}{\linewidth}{@{}p{3.3cm}Yccc@{}}
+\toprule
+Assumption & Encoding & MLP & PINN & \psim\\
+\midrule
+Flow depends on shape only through $g$ & Input $\mathbf z=(2\xi-1,\,2\eta-1,\,(g-1)/0.2)$ aligns relative positions; $g$ separates shapes & \checkmark & \checkmark & \checkmark\\
+Smooth, low-frequency field & $\tanh$ network on plain inputs (Fourier features rejected, Sec.~\ref{sec:val}) & \checkmark & \checkmark & \checkmark\\
+No flow through walls & $u=4\xi(1-\xi)N_u$, $v=4\eta(1-\eta)N_v$; or $\psi=0$ on walls & \checkmark & \checkmark & \checkmark\\
+Mass conservation & Continuity penalty; or $\vel=(\partial_y\psi,-\partial_x\psi)$ & -- & $\approx$ & \checkmark\\
+Momentum balance & Navier--Stokes residual with pressure output; or vorticity transport & -- & $\approx$ & $\approx$\\
+Equations hold beyond the labels & Physics points drawn from $g\in[0.7,2.0]$ & -- & \checkmark & \checkmark\\
+Correct velocity gradients & Vorticity target on training shapes (Sobolev-type) & -- & $\approx$ & $\approx$\\
+Lid corners are singular & Physics/wall terms $\times\min(1,d/0.1)^2$ & -- & -- & \checkmark\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Direct velocity models}
+The MLP and the PINN output $(N_u,N_v)$ transformed by the wall envelopes in Table~\ref{tab:bias}. The data term is $L_d=\langle\|\vel-\vel_{\mathrm{CFD}}\|^2\rangle_d$, and the MLP minimizes $L_d$ alone. The PINN adds a pressure output and
+\begin{equation}
+L_{\mathrm{PINN}}=L_d+\lambda_c\langle(\nabla\!\cdot\vel)^2\rangle+\lambda_m\langle\|(\vel\cdot\nabla)\vel+\nabla p-\nu\nabla^2\vel\|^2\rangle+\lambda_b\langle\|\vel-\vel_{\mathrm{wall}}\|^2\rangle_b+\lambda_\omega\langle(\omega-\omega_{\mathrm{CFD}})^2\rangle_d,
+\end{equation}
+with $\omega=\partial_xv-\partial_yu$ and $(\lambda_c,\lambda_m,\lambda_b,\lambda_\omega)=(0.003,0.0015,0.03,0.002)$. Derivatives are 2\,mm central finite differences of the network; 128 interior points (half in the bottom corners) and 128 wall points are drawn per update.
+
+\textbf{Why a vorticity target in addition to the residuals.} The vorticity term is a data term, not a physics constraint: it asks the network to match the CFD velocity \emph{gradients}, as in Sobolev training \cite{czarnecki}. The continuity and momentum residuals cannot do this. They measure consistency with Eq.~\eqref{eq:ns}, not agreement with the reference, they are weighted lightly, and a field can make them small while its vortex sits in the wrong place. The velocity loss is dominated by the fast flow under the lid, whereas the vorticity error emphasizes shear layers and vortex structure. Because $\omega_{\mathrm{CFD}}$ is computed from the same labels, the term adds no measurements; it re-weights the fit toward gradients and acts only on training geometries. We did not ablate it, so we treat it as a design choice rather than a measured gain.
+
+\subsection{Streamfunction model}
+The \psim{} predicts a scalar $N_\psi(\mathbf z)$ and sets $\psi=16\xi(1-\xi)\eta(1-\eta)N_\psi$, $\vel=(\partial_y\psi,-\partial_x\psi)$. Since mixed derivatives of a smooth network commute, $\nabla\cdot\vel=0$ for any weights, and $\psi=0$ on the boundary removes normal flow. This constrains the admissible fields while leaving their vortex topology free. Taking the curl of the momentum equation eliminates pressure and gives $r_\omega=\vel\cdot\nabla\omega-\nu\nabla^2\omega$ with $\omega=-\nabla^2\psi$. The loss is
+\begin{equation}
+L_\psi = L_d + L_b+0.05\Big\langle\Big(\frac{\omega-\omega_{\mathrm{CFD}}}{0.3+|\omega_{\mathrm{CFD}}|}\Big)^2\Big\rangle_d+2\times10^{-4}\langle r_\omega^2\rangle_c ,
+\end{equation}
+where the relative form gives weak-vorticity regions the same weight as the lid shear layer. The transport term needs derivatives of $\psi$ up to fourth order, obtained by automatic differentiation, and is ramped in over 1{,}200 updates. Wall and transport terms are multiplied by $\min(1,d/0.1)^2$, with $d$ the distance to the nearest lid corner. Each update uses 1{,}024 data cells, 384 interior points (one third in the bottom quarter) and 256 wall points.
+
+\subsection{Training and hyperparameter selection}
+\label{sec:hp}
+All models use Adam \cite{adam} and a plateau schedule: the learning rate ($10^{-3}$ for the direct models, $3\times10^{-3}$ for \psim) is halved after 1{,}500 updates without a 0.1\% validation improvement, and training stops when it falls below $2\times10^{-5}$, 4{,}000 updates after the best checkpoint, or at the cap (40{,}000; 30{,}000 for \psim). The best-validation checkpoint is kept and each final model is trained with seeds 0, 1 and 2. The direct models run in NumPy on a CPU; the \psim{} runs in PyTorch on a Colab T4 GPU. Table~\ref{tab:hp} summarizes the tuning. Several selections used the evaluation geometries as well as validation, because validation inside the training range repeatedly preferred settings that extrapolated worse (Section~\ref{sec:val}). The comparison is therefore between complete methods: the two PINNs also differ in differentiation, batch size and physics sampling.
+
+\begin{table}[t]
+\centering\small
+\caption{Hyperparameters explored during development (Appendix~\ref{app:log}). Evidence: V = validation geometries, E = evaluation geometries inspected, S = stand-in data only.}\label{tab:hp}
+\begin{tabularx}{\linewidth}{@{}p{3.4cm}Ycc@{}}
+\toprule
+Hyperparameter & Values tried & Chosen & Evidence\\
+\midrule
+Training budget & 6k, 15k updates; plateau to convergence & plateau & V, E\\
+Physics-point range & training $g$ only; $[0.7,2.0]$; $[0.7,2.0]$ excluding $\pm0.05$ of tests & $[0.7,2.0]$ & E\\
+Physics scale $s$ on $\lambda_{c,m,b}$ & $3\times64$: 0.3, 1, 3; $4\times96$: 0.1, 0.3, 1 & 0.3 ($4\times96$) & V, E\\
+Width $\times$ depth & $3\times64$, $4\times96$ & $4\times96$ & V, E\\
+Wall treatment & soft penalty; hard envelope & hard & V, E\\
+Lid-corner handling & none; exclusion $r=0.05$; soft $L=0.1$ & none (PINN), soft (\psim) & V, E\\
+Data-loss weighting & plain; speed-relative ($\varepsilon=0.05$); 50\% lower-cavity batch & plain & E\\
+Input features & plain; Fourier, 5 octaves & plain & V, E\\
+Transport weight (\psim) & $2\times10^{-4}$, $2\times10^{-3}$ & $2\times10^{-4}$ & S\\
+L-BFGS polish (\psim) & on, off & off & V\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Evaluation protocol}
+For a set of cells $S$ we report $E(S)=(|S|^{-1}\sum_{i\in S}\|\vel_i-\vel_{\mathrm{CFD},i}\|^2)^{1/2}$ over the full 6{,}400-cell field and three subsets: slow flow (CFD speed below 0.01\,m/s), bottom corners ($\eta<0.25$ and $\xi<0.25$ or $\xi>0.75$) and the lower interior ($0.08<\xi<0.92$, $0.035<\eta<0.52$). A possible vortex centre is a point where both velocity components vanish and the velocity Jacobian has complex eigenvalues; a lower vortex counts as recovered if a centre in the lower half lies within 0.1\,m of the OpenFOAM secondary centre. Divergence is the interior RMS of a 2\,mm central difference of the model field, excluding a 3\% wall band. Since a material patch obeys $\mathrm d\log A/\mathrm dt=\nabla\cdot\vel$, a persistent divergence error accumulates during transport even when each velocity error is small. We therefore advect about 2{,}000 tracers through each frozen field for 100\,s (midpoint rule, 0.05\,s step, bilinear sampling) and report the coefficient of variation of counts on a $10\times\mathrm{round}(10g)$ grid and the share of bins below a quarter of the mean. The same protocol applied to OpenFOAM is the control.
+
+\section{Results}
+\subsection{The early PINN advantage depended on the training budget}
+At 6{,}000 updates the V5 PINN reduced mean RMSE at $g=1.8$ from 83.3 to 74.4\,mm/s. Training both models to 15{,}000 updates reversed the ranking: 55.2\,mm/s for the MLP and 62.0\,mm/s for the PINN (Figure~\ref{fig:budget}). Supplying label-free physics points over $g\in[0.7,2.0]$ then gave the PINN 42.7\,mm/s; excluding $\pm0.05$ around the evaluated ratios gave 41.4\,mm/s, so the benefit does not come from the evaluation geometries themselves. Once both models were trained to convergence they nearly tied at $g=1.8$, while the PINN kept lower divergence and corner error.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.70\linewidth]{baseline_budget.pdf}
+\caption{Baseline comparisons at $g=1.8$ during development. The first two groups extend the same V5 comparison; the plateau group also uses extended PINN collocation, so its change cannot be attributed to update count alone.}\label{fig:budget}
+\end{figure}
+
+\subsection{Whole-field error and weak-flow error give different rankings}
+The MLP gives the smallest whole-field RMSE near the labelled range (Table~\ref{tab:main}). At $g=1.8$ the \psim{} lowers it by 26.8\%; its three runs range from 11.7 to 16.0\,mm/s, all below the best MLP run (17.1). The gap is larger in slow flow: at $g=1.8$ the \psim{} gives 3.23\,mm/s against 9.41 for the MLP, and 1.94 against 7.05 in the bottom corners. The mask matters: at $g=1.5$ the MLP is slightly better in the broader lower-interior subset.
+
+\begin{table}[t]
+\centering\small
+\caption{Three-seed mean errors of the final models (mm/s). Lower, corner and slow are means over the three evaluation geometries.}\label{tab:main}
+\begin{tabular}{lrrrrrrr}
+\toprule
+ & \multicolumn{3}{c}{Whole-field RMSE} & \multicolumn{3}{c}{Regional error} & Divergence\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Model & $g=1.50$ & $1.60$ & $1.80$ & Lower & Corner & Slow & RMS (s$^{-1}$)\\
+\midrule
+MLP &\textbf{5.39}&\textbf{8.43}&18.16&6.48&4.62&5.87&0.0779\\
+PINN &8.80&11.39&17.99&8.05&4.12&4.99&0.0476\\
+\psim &7.26&9.20&\textbf{13.29}&\textbf{5.58}&\textbf{1.31}&\textbf{2.01}&\textbf{0.0002}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{FR3_metrics.png}
+\caption{Three-seed means (bars) and min--max ranges (whiskers) of whole-field and regional errors and tracer unevenness at the evaluation geometries; dashed lines give the OpenFOAM tracer control.}\label{fig:metrics}
+\end{figure}
+
+The whole-field score weights errors by their square. At $g=1.8$ the slow mask covers about 40\% of the cavity but holds only 11\% of the MLP's squared error, and the lower half carries 0.3\% of the kinetic energy. With slow area fraction $q$, $E^2=qE_s^2+(1-q)E_f^2$, which implies a slow-to-fast error ratio of about 0.43. That smaller absolute error is still large relative to the local velocity, so a model can score well overall while predicting the wrong structure where the flow is weakest.
+
+\subsection{The secondary vortex remains a separate target}
+The reference secondary centre migrates from about $(0.78,0.23)$\,m at $g=1.5$ to $(0.57,0.42)$\,m at $g=1.8$. The \psim{} tracks it through $g=1.6$ for every seed (Table~\ref{tab:vortex}, Figure~\ref{fig:lower}). At $g=1.8$ its distances are 0.19, 0.03 and 0.15\,m for seeds 0, 1 and 2: the deepest geometry gives the largest RMSE gain but the least consistent centre recovery. The MLP never places the centre within tolerance and in three runs has no lower centre at all. Small spurious centres remain near walls, which exact continuity cannot prevent.
+
+\begin{table}[t]
+\centering\small
+\caption{Secondary-vortex recovery: runs (of three seeds) with a lower-half centre within 0.1\,m of OpenFOAM.}\label{tab:vortex}
+\begin{tabular}{lcccc}
+\toprule
+Model & $g=1.50$ & $g=1.60$ & $g=1.80$ & Total (of 9)\\
+\midrule
+MLP &0&0&0&0\\
+PINN &1&0&0&1\\
+\psim &3&3&1&7\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.92\linewidth]{FR2_lower.png}
+\caption{Lower-half fields for seed 0 on a shared logarithmic speed scale. Circles mark OpenFOAM centres, crosses model centres.}\label{fig:lower}
+\end{figure}
+
+\subsection{Tracer transport separates the formulations}
+The data-only fields concentrate tracers into narrow bands and leave large regions nearly empty (Figure~\ref{fig:particles}, Table~\ref{tab:tracer}). The PINN reduces this effect, and the \psim{} fields give occupancy statistics matching the CFD control, consistent with their vanishing divergence. Similar occupancy does not imply identical trajectories: the seed-0 \psim{} field at $g=1.8$ spreads tracers like the reference although its lower centre misses the tolerance.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.92\linewidth]{FR4_particles_1.8.png}
+\caption{Tracer positions after 100\,s of advection through frozen fields at $g=1.8$, seed 0 (regenerated from the saved weights).}\label{fig:particles}
+\end{figure}
+
+\begin{table}[t]
+\centering\small
+\caption{Tracer occupancy averaged over the evaluation geometries and three seeds.}\label{tab:tracer}
+\begin{tabular}{lrr}
+\toprule
+Field & Unevenness (std/mean) & Bins below $\tfrac14$ of mean\\
+\midrule
+OpenFOAM (control) & 0.50 & 6\%\\
+MLP & 1.83 & 41\%\\
+PINN & 1.15 & 26\%\\
+\psim & 0.50 & 8\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Validation did not rank distant geometries reliably}
+\label{sec:val}
+On the validation geometries the ranking reverses: the MLP is best and the \psim{} worst (Appendix Figure~\ref{fig:valtest}). In a seed-0 control, restoring Fourier features together with lower-cavity weighting improved all three validation errors (8.3/6.3/5.4 to 5.7/4.6/4.2\,mm/s) but raised the error at $g=1.8$ from 12.1 to 17.4\,mm/s. The control changed two factors and supports the combined plain-input choice, not the effect of either alone. A post-hoc average of the three \psim{} fields reduced RMSE at $g=1.8$ to 11.6\,mm/s and stays divergence-free by linearity; averaging the MLPs gave 12.8\,mm/s. The ensembles were not evaluated with the vortex and tracer protocols.
+
+\section{Discussion and limitations}
+\textbf{What we would select.} For pointwise velocity close to the training range the MLP remains a serious candidate once trained to convergence. For transport in a weak recirculation we would inspect divergence and vortex position before selecting a model; on these criteria the \psim{} gives the best evidence, except that centre placement at $g=1.8$ is unreliable across seeds. The conventional PINN is an informative intermediate: penalties improve volume balance but leave larger velocity error. An early hybrid (stored CFD fields blended across $g$ plus a learned correction) was 3--5 times more accurate than any network inside the training range, but extrapolating to $g=1.8$ assigns the two nearest training fields coefficients $11$ and $-10$, which amplifies their differences; it was the worst model at $g=1.8$ (38.9\,mm/s).
+
+\textbf{What the experiment establishes.} The cleanest result is mathematical: the streamfunction output guarantees incompressibility. The measurements add lower slow-flow error and reference-like tracer occupancy under our protocol. They also show the limits of the guarantee: conservation alone does not fix the vorticity distribution, remove extra eddies or force the secondary centre into place. Gains cannot be attributed to a single component, since the \psim{} changes the output, differentiation, sampling, batch size and loss terms, and the vorticity target was never ablated. The study covers one steady laminar flow family, three seeds and evaluation geometries up to $g=1.8$, whose CFD reference was not mesh-checked. The next discriminating experiment is a data-only streamfunction network on a fresh, untouched geometry, which would separate exact continuity from the vorticity-transport objective. A street-canyon study would also need an open roof, inflow and outflow and turbulence; our results motivate transport-aware evaluation there but do not predict ventilation.
+
+\section{Conclusion}
+Training longer changed our first answer about the value of physics, and looking below the main vortex changed what we meant by a good prediction. Physics helped where the labels could not reach, and most when it was built into the network: the streamfunction model conserved mass exactly, had the lowest error at the farthest geometry and in the slow flow, recovered the secondary vortex in seven of nine runs and moved tracers like OpenFOAM. RMSE alone would have selected the data-only model. A model meant for transport should be selected with diagnostics tied to that use.
+
+\paragraph{Code and data.} OpenFOAM case scripts, the 16-geometry dataset, training and evaluation code, trained weights and the interactive figures are in \repourl.
+
+\paragraph{Author contributions and LLM use.} Rami Hassbini produced the OpenFOAM reference data and the initial MLP and PINN models. Mohammad Hani Alwaw investigated further model and training strategies. Both authors developed the streamfunction model and the evaluation metrics. An LLM assistant (Claude) was consulted for code, experiment suggestions and editing; every consultation, its suggestion and our decision are logged in Appendix~\ref{app:llm}.
+
+\begin{thebibliography}{10}\small
+\bibitem{oke} T.~R. Oke. Street design and urban canopy layer climate. \emph{Energy and Buildings}, 11:103--113, 1988.
+\bibitem{raissi} M.~Raissi, P.~Perdikaris, and G.~E. Karniadakis. Physics-informed neural networks: A deep learning framework for solving forward and inverse problems involving nonlinear partial differential equations. \emph{Journal of Computational Physics}, 378:686--707, 2019.
+\bibitem{rao} C.~Rao, H.~Sun, and Y.~Liu. Physics-informed deep learning for incompressible laminar flows. \emph{Theoretical and Applied Mechanics Letters}, 10:207--212, 2020.
+\bibitem{sun} L.~Sun, H.~Gao, S.~Pan, and J.-X. Wang. Surrogate modeling for fluid flows based on physics-constrained deep learning without simulation data. \emph{Computer Methods in Applied Mechanics and Engineering}, 361:112732, 2020.
+\bibitem{rocha} P.~A. Costa Rocha, S.~J. Johnston, V.~Oliveira Santos, A.~A. Aliabadi, J.~V.~G. Th\'e, and B.~Gharabaghi. Deep neural network modeling for CFD simulations: Benchmarking the Fourier neural operator on the lid-driven cavity case. \emph{Applied Sciences}, 13:3165, 2023.
+\bibitem{takao} R.~Takao and S.~Ii. Fine-tuning physics-informed neural networks for cavity flows using coordinate transformation. arXiv:2508.01122, 2025.
+\bibitem{wu} C.~Wu, M.~Zhu, Q.~Tan, Y.~Kartha, and L.~Lu. A comprehensive study of non-adaptive and residual-based adaptive sampling for physics-informed neural networks. \emph{Computer Methods in Applied Mechanics and Engineering}, 403:115671, 2023.
+\bibitem{czarnecki} W.~M. Czarnecki, S.~Osindero, M.~Jaderberg, G.~Swirszcz, and R.~Pascanu. Sobolev training for neural networks. In \emph{Advances in Neural Information Processing Systems 30}, pages 4278--4287, 2017.
+\bibitem{adam} D.~P. Kingma and J.~Ba. Adam: A method for stochastic optimization. In \emph{International Conference on Learning Representations}, 2015.
+\bibitem{piv} M.~Soltani, G.~Akbari, and N.~Montazerin. Trade-off between reconstruction accuracy and physical validity in modeling turbomachinery particle image velocimetry data by physics-informed convolutional neural networks. arXiv:2403.00183, 2024.
+\bibitem{jangir} A.~Jangir, R.~Clements, R.~Goyal, and G.~Tabor. Sparse-supervised hybrid parameterized physics-informed neural networks for incompressible flows across Reynolds numbers. arXiv:2602.04670, 2026.
+\end{thebibliography}
+
+\clearpage
+\raggedbottom
+\appendix
+\input{iteration_log}
+\end{document}

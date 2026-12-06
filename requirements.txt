@@ -1,0 +1,8 @@
+numpy
+pandas
+scipy
+matplotlib
+# only for training the stream-function PINN (03_stream_function_PINN)
+torch
+# optional: screenshots of the HTML presentation (02_V6_experiments_and_evaluation/lab/shotp2.py)
+# playwright

@@ -1,0 +1,555 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Physics-informed networks for unseen cavity shapes | MECH 798M</title>
+<style>
+:root{--ink:#1B2430;--muted:#5B6878;--line:#E2E7EC;--soft:#F4F6F8;--accent:#B4530F;--acc-soft:#FBF1E8;
+--mlp:#2F6DB5;--pinn:#12877A;--psi:#7A4FB0;--cfd:#1B2430;
+--c1:#C2410C;--c2:#1D4ED8;--c3:#047857;--c4:#7C3AED;--c5:#BE185D;--c6:#475569}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0E141B;overflow:hidden;font-family:"Segoe UI",system-ui,Arial,sans-serif;color:var(--ink)}
+#stage{position:absolute;left:50%;top:50%;width:1600px;height:900px;transform-origin:center}
+.slide{position:absolute;inset:0;background:#fff;padding:44px 76px 70px;display:none;flex-direction:column}
+.slide.active{display:flex}
+/* header */
+.track{display:flex;gap:26px;font-size:13px;letter-spacing:1.6px;text-transform:uppercase;color:#9AA6B2;font-weight:600;margin-bottom:18px}
+.track span{padding-bottom:5px;border-bottom:3px solid transparent}.track span.on{color:var(--accent);border-color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:40px;line-height:1.15;margin:0 0 6px;color:var(--ink)}
+.lead{font-size:21px;color:var(--muted);margin:0 0 20px;line-height:1.4}
+.foot{position:absolute;left:76px;right:76px;bottom:22px;display:flex;justify-content:space-between;font-size:13px;color:#9AA6B2}
+/* layout */
+.row{display:flex;gap:30px;min-height:0}.grow{flex:1;min-height:0}.col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.box{border:1px solid var(--line);border-radius:12px;padding:16px 20px;background:#fff}
+.box.soft{background:var(--soft);border-color:var(--soft)}
+.box.key{background:var(--acc-soft);border:0;border-left:5px solid var(--accent);border-radius:6px}
+.box h3{margin:0 0 6px;font-size:19px}
+p,li{font-size:20.5px;line-height:1.45;color:#2A3441;margin:0}
+ul.clean{margin:0;padding-left:20px}ul.clean li{margin:6px 0}
+.muted{color:var(--muted)}.small{font-size:17.5px}.tiny{font-size:13px;color:var(--muted)}
+b.a{color:var(--accent)}
+.k-mlp{color:var(--mlp);font-weight:700}.k-pinn{color:var(--pinn);font-weight:700}.k-psi{color:var(--psi);font-weight:700}
+.chip{display:inline-block;padding:2px 11px;border-radius:99px;color:#fff;font-weight:700;font-size:15px}
+.ch-mlp{background:var(--mlp)}.ch-pinn{background:var(--pinn)}.ch-psi{background:var(--psi)}.ch-cfd{background:var(--cfd)}
+/* tables */
+table{border-collapse:collapse;width:100%}
+th{font-size:14px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted);text-align:left;font-weight:700;padding:8px 12px;border-bottom:2px solid var(--ink)}
+td{font-size:18px;line-height:1.38;padding:12px 12px;border-bottom:1px solid var(--line);vertical-align:top;color:#2A3441}
+td.ref{font-weight:700;color:var(--ink);width:270px}td.ref span{display:block;font-weight:400;color:var(--muted);font-size:15px;font-style:italic}
+td.use{color:var(--accent);font-weight:600}
+.lit td{font-size:17.5px;padding:12px 12px}.lit.big td{font-size:22px;padding:22px 12px}.lit.big td.ref span{font-size:17px}.lit td.ref{width:260px}.lit tr.grp td{font-size:13px;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);font-weight:700;padding:12px 12px 4px;border-bottom:1px solid var(--line)}
+tr.ours td{background:var(--acc-soft);border-bottom:0}
+/* math */
+.m{font-family:"Cambria Math",Cambria,"STIX Two Math","Latin Modern Math","Times New Roman",serif}
+.fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;font-size:.78em;line-height:1.12;margin:0 3px}
+.fr>i{font-style:normal;padding:0 3px}.fr>i:first-child{border-bottom:1.6px solid currentColor}
+.eqrow{display:flex;align-items:flex-start;gap:12px;flex-wrap:nowrap}
+.term{display:flex;flex-direction:column;align-items:center}
+.term .t{font-family:"Cambria Math",Cambria,"STIX Two Math","Times New Roman",serif;font-size:34px;padding:5px 12px 6px;border-bottom:4px solid var(--c);background:color-mix(in srgb,var(--c) 9%,#fff);border-radius:6px 6px 0 0;white-space:nowrap;min-height:58px;display:flex;align-items:center}
+.term .l{margin-top:7px;font-size:16px;font-weight:700;color:var(--c);text-align:center;line-height:1.25;max-width:230px}
+.term .l small{display:block;font-weight:400;color:var(--muted);font-size:14.5px}
+.op{font-family:"Cambria Math",Cambria,serif;font-size:34px;padding-top:12px;color:var(--ink)}
+.eqname{width:200px;flex:none;padding-top:12px}.eqname b{font-size:21px;display:block}.eqname span{font-size:15.5px;color:var(--muted);line-height:1.3;display:block;margin-top:3px}
+.eqrow.compact .term .t{font-size:27px;min-height:52px;padding:5px 8px 6px}.eqrow.compact .op{font-size:27px;padding-top:10px}.eqrow.compact{gap:8px}
+.metrics p.small{font-size:19.5px}.metrics .plain{font-size:27px}.metrics h3{font-size:21px}
+.plain{font-family:"Cambria Math",Cambria,"STIX Two Math","Times New Roman",serif;font-size:24px}
+/* widgets */
+.btn{font:inherit;font-size:15px;border:1px solid #CBD3DB;background:#fff;color:var(--ink);border-radius:7px;padding:5px 12px;cursor:pointer}
+.btn.on{background:var(--ink);color:#fff;border-color:var(--ink)}.btn.go{background:var(--accent);color:#fff;border-color:var(--accent)}
+.ctl{display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:15px;color:var(--muted)}
+.ctl .sep{width:18px}
+.panels{display:grid;gap:12px;min-height:0}
+.panel{border:1px solid var(--line);border-radius:10px;padding:8px 8px 6px;display:flex;flex-direction:column;min-height:0;background:#fff}
+.panel .ph{display:flex;align-items:center;gap:7px;font-weight:700;font-size:17px}.panel .ph i{width:11px;height:11px;border-radius:3px;display:inline-block}
+.panel canvas{flex:1 1 0;height:0;width:100%;min-height:0;display:block}
+.panel .pf{font-size:15px;color:var(--muted);min-height:38px;line-height:1.35}.pf b{color:var(--ink)}
+canvas.chart{width:100%;display:block}
+.stat{display:flex;flex-direction:column;gap:2px}.stat .v{font-size:44px;font-weight:800;line-height:1.05}.stat .d{font-size:16.5px;color:var(--muted);line-height:1.3}
+.legendrow{display:flex;gap:18px;font-size:14px;color:var(--muted);align-items:center;flex-wrap:wrap}
+.legendrow .sw{display:inline-block;width:13px;height:13px;margin-right:5px;vertical-align:-2px}
+.score th,.score td{text-align:center}.score td:first-child,.score th:first-child{text-align:left}.score td{font-size:16px;padding:9px 8px}
+.num{font-variant-numeric:tabular-nums}
+/* dark */
+.dark{background:#14202C!important;color:#fff}.dark h1{color:#fff}.dark .lead{color:#B9C6D3}.dark p,.dark li{color:#DCE4EC}.dark .foot,.dark .track{display:none}
+/* nav */
+#nav{position:fixed;right:12px;top:10px;display:flex;gap:6px;z-index:9;opacity:.2;transition:opacity .2s}#nav:hover{opacity:1}
+#nav button{font-size:13px;background:#1B2430;color:#fff;border:0;border-radius:6px;padding:6px 10px;cursor:pointer}
+#bar{position:fixed;left:0;top:0;height:3px;background:var(--accent);z-index:9;transition:width .25s}
+#notes{position:fixed;left:0;right:0;bottom:0;max-height:42vh;overflow:auto;background:rgba(14,20,27,.96);color:#E8EEF4;font-size:16px;line-height:1.5;padding:16px 26px;z-index:10;display:none;border-top:3px solid var(--accent)}
+#notes h4{margin:0 0 6px;color:#F3B37E;font-size:14px;letter-spacing:1px;text-transform:uppercase}#notes p,#notes li{color:#E8EEF4;font-size:16px}#notes ul{margin:4px 0 10px}
+aside.notes{display:none}
+#tip{position:fixed;pointer-events:none;background:#1B2430;color:#fff;font-size:13px;padding:6px 9px;border-radius:6px;z-index:11;display:none;white-space:nowrap}
+.backup .track span{display:none}.backup .track:before{content:"Backup slide — for questions";color:var(--muted)}
+</style></head><body>
+<div id="bar"></div><div id="tip"></div><div id="notes"></div>
+<div id="stage">
+
+<!-- 1 TITLE -->
+<section class="slide dark" data-sec="">
+ <canvas id="titleCanvas" style="position:absolute;right:0;top:0;width:640px;height:900px"></canvas>
+ <div style="position:relative;width:860px;margin-top:70px">
+  <div style="font-size:15px;letter-spacing:2.5px;text-transform:uppercase;color:#F3B37E;font-weight:700">MECH 798M · American University of Beirut · December 2026</div>
+  <h1 style="font-size:58px;margin-top:42px;line-height:1.1">Can physics help a neural network predict a flow it has never seen?</h1>
+  <p class="lead" style="font-size:25px;margin-top:24px;color:#B9C6D3">Lid-driven cavity at Re = 100: a data-only network, a physics-informed network and a stream-function network, tested on taller cavity shapes than any in the training data</p>
+  <div style="margin-top:90px;font-size:25px;font-weight:600">Rami Hassbini &amp; Mohammad Hani</div>
+  <div style="margin-top:14px;font-size:15px;color:#8FA1B3">→ / space: next · ←: back · F: full screen · N: speaker notes · all plots are computed live in this page</div>
+ </div>
+ <aside class="notes"><h4>Say (20 s)</h4><p>We asked a simple engineering question: if we train a neural network on CFD results for some cavity shapes, can it predict shapes it has never seen, and does adding physics help? The animation on the right is the OpenFOAM flow, shown with tracer particles.</p></aside>
+</section>
+
+<!-- 2 QUESTION -->
+<section class="slide" data-sec="Question">
+ <h1>We want a fast surrogate that still works on shapes outside its training data</h1>
+ <p class="lead">Motivation, and the exact question we test</p>
+ <div class="row grow">
+  <div class="col" style="width:610px;flex:none;gap:16px">
+   <div class="box"><h3>CFD is accurate but slow</h3><p>Every new geometry needs a new mesh and a new solve.</p></div>
+   <div class="box"><h3>Design studies need many shapes</h3><p>For example, how the height of an urban street canyon changes its ventilation. The cavity is the controlled version of that problem.</p></div>
+   <div class="box"><h3>A trained network answers in milliseconds</h3><p>…but networks are reliable mainly <b>inside</b> the range of their training data. Physics is the usual hope for going beyond it.</p></div>
+  </div>
+  <div class="col grow">
+   <svg id="shapesSvg" viewBox="0 0 880 390" style="width:100%;height:390px"></svg>
+   <div class="box key" style="margin-top:6px"><p style="font-size:21px;line-height:1.45"><b>Question.</b> Trained on cavities with H/W = 0.7–1.3, can a network predict H/W = 1.5, 1.6 and 1.8? Does adding physics, as penalties in the loss <span class="k-pinn">(PINN)</span> or built into the network <span class="k-psi">(ψ-PINN)</span>, beat a data-only network <span class="k-mlp">(MLP)</span>? And is RMSE the right way to decide?</p></div>
+  </div>
+ </div>
+ <aside class="notes"><h4>Say (50 s)</h4><p>Our long-term interest is ventilation of street canyons, where you want to sweep many geometries. CFD for each one is slow; a network is instant but only trusted inside its data. So we train on cavity shapes from 0.7 to 1.3 and test on 1.5, 1.6 and 1.8, which is up to 38 % taller than any training shape. Three models, same data, same network size.</p>
+ <h4>If asked</h4><ul><li><b>Why H/W only?</b> One parameter keeps the extrapolation test clean; Re stays at 100.</li><li><b>Why the cavity?</b> A standard CFD test case with a well-known structure, and it has slow secondary vortices like real street canyons.</li></ul></aside>
+</section>
+
+<!-- 3 BACKGROUND: FLOW -->
+<section class="slide" data-sec="Background">
+ <h1>Taller cavities grow a slow second vortex at the bottom; that is the hard part</h1>
+ <p class="lead">OpenFOAM reference solutions for the three test shapes (colour = speed, log scale; lines = streamlines; ○ = vortex centres)</p>
+ <div class="row grow">
+  <div class="col grow">
+   <div class="panels grow" id="bgPanels" style="grid-template-columns:1fr 1fr 1fr"></div>
+   <canvas id="cbar" style="width:100%;height:46px;display:block"></canvas>
+  </div>
+  <div class="col" style="width:390px;flex:none;gap:14px">
+   <div class="box"><h3>Primary vortex</h3><p>Driven by the moving lid; speeds around 0.2 m/s.</p></div>
+   <div class="box"><h3>Secondary vortex</h3><p>Turns the other way, in the lower half, about 100× slower. Small corner eddies sit at the bottom corners.</p></div>
+   <div class="box soft"><div class="stat"><div class="v" style="color:var(--accent)">40 %</div><div class="d">of the cavity at H/W 1.8 moves slower than 1 cm/s (1 % of the lid speed)</div></div></div>
+   <div class="box soft"><div class="stat"><div class="v" style="color:var(--accent)">0.3 %</div><div class="d">of the kinetic energy is in the lower half at H/W 1.8</div></div></div>
+  </div>
+ </div>
+ <aside class="notes"><h4>Say (45 s)</h4><p>This is what we must predict. The lid drives one strong vortex. As the cavity gets taller, a second, counter-rotating vortex appears below it, a hundred times slower. At 1.8, 40 % of the cavity moves slower than 1 cm/s and holds almost no kinetic energy. Keep this in mind: it is why RMSE will mislead us.</p>
+ <h4>If asked</h4><ul><li><b>Why does the vortex move down?</b> The primary vortex stays near the lid with size ~W; the extra height fills with a weaker vortex driven by the primary one.</li><li><b>How are centres found?</b> Points where u = v = 0 and the flow rotates (velocity gradient has complex eigenvalues).</li></ul></aside>
+</section>
+
+<!-- 4 LIT A -->
+<section class="slide" data-sec="Background">
+ <h1>Existing work (1/2): the two methods we build on</h1>
+ <p class="lead">Each of our physics-informed models comes from one of these papers</p>
+ <table class="lit big">
+  <tr><th>Study</th><th>What they did</th><th>How we use it</th></tr>
+  <tr><td class="ref">Raissi, Perdikaris &amp; Karniadakis 2019<span>J. Comput. Phys. 378</span></td><td>Introduced PINNs: the residual of the PDE, computed by automatic differentiation, is added to the training loss</td><td class="use">Our PINN: data loss + continuity and momentum residuals</td></tr>
+  <tr><td class="ref">Rao, Sun &amp; Liu 2020<span>Theor. Appl. Mech. Lett. 10</span></td><td>Mixed-variable PINN: the network outputs a stream function ψ (with pressure and stress), so continuity is satisfied automatically; steady and transient laminar flows at low Re</td><td class="use">Our ψ-PINN uses the same stream-function idea; we use a vorticity-transport residual instead, so no pressure output is needed</td></tr>
+ </table>
+ <div class="row" style="gap:16px;margin-top:22px">
+  <div class="box grow" style="border-top:5px solid var(--pinn)"><h3 class="k-pinn">→ our PINN</h3><p class="small">Physics added as <b>penalties</b> in the loss (Raissi et al.)</p></div>
+  <div class="box grow" style="border-top:5px solid var(--psi)"><h3 class="k-psi">→ our ψ-PINN</h3><p class="small">Mass conservation <b>built into the network</b> through the stream function (Rao et al.)</p></div>
+ </div>
+ <aside class="notes"><h4>Say (40 s)</h4><p>Two papers give us our methods. Raissi et al. introduced the PINN: the equation residual is added to the loss, which is exactly our PINN. Rao et al. let the network predict a stream function so that mass is conserved automatically, which is the idea behind our ψ-PINN.</p>
+ <h4>If asked</h4><ul><li><b>Is the stream-function idea yours?</b> No, it comes from Rao et al. 2020. Our contribution is testing it for shape extrapolation with a vorticity-transport residual, against a PINN and an MLP trained the same way.</li></ul></aside>
+</section>
+
+<!-- 4 LIT B -->
+<section class="slide" data-sec="Background">
+ <h1>Existing work (2/2): the closest studies, and where we fit</h1>
+ <p class="lead">Surrogates across shapes or parameters, and the same cavity case</p>
+ <table class="lit">
+  <tr><th>Study</th><th>What they did</th><th>Difference from our work</th></tr>
+  <tr><td class="ref">Sun, Gao, Pan &amp; Wang 2020<span>Comput. Methods Appl. Mech. Eng. 361</span></td><td>Fluid-flow surrogate with geometry and viscosity as network inputs, trained on Navier–Stokes residuals only (no CFD data); boundary conditions built into the network</td><td>Shape as an input and built-in boundary conditions, as in ours. We also use CFD data, and test outside the training range</td></tr>
+  <tr><td class="ref">Costa Rocha et al. 2023<span>Appl. Sci. 13</span></td><td>ConvLSTM, CNN-LSTM and FNO forecasting the next time step of OpenFOAM (RANS) lid-driven-cavity data; boundary conditions and mass conservation as loss penalties</td><td>Same case and solver; models compared by RMSE (best ≈ 6 mm/s). We show that RMSE alone can pick the wrong model</td></tr>
+  <tr><td class="ref">Takao &amp; Ii 2025<span>arXiv:2508.01122</span></td><td>PINN pre-trained on one cavity, then fine-tuned to square, rectangular, sheared and inflated cavities using a coordinate transformation; reference data inside the domain</td><td>Retrains for every new shape; ours predicts a new shape directly, without retraining</td></tr>
+  <tr><td class="ref">Jangir, Clements, Goyal &amp; Tabor 2026<span>arXiv:2602.04670</span></td><td>Parameterised PINN with Re as an input, lid-driven cavity; sparse CFD data in a narrow Re band; tested in interpolation and limited extrapolation</td><td>Closest in spirit (physics + data + extrapolation); their parameter is Re, ours is the shape H/W</td></tr>
+  <tr class="ours"><td class="ref" style="color:var(--accent)">This work</td><td colspan="2"><b>Same data, same network, same training</b> for a data-only MLP, a PINN (physics as penalties) and a ψ-PINN (physics built in); tested on cavities <b>taller than any training shape</b>; judged by slow flow, vortices, mass conservation and <b>particle transport</b>, not only RMSE.</td></tr>
+ </table>
+ <aside class="notes"><h4>Say (50 s)</h4><p>Four studies are closest to ours. Sun et al. made shape-parametric surrogates without data. Costa Rocha et al. used the same OpenFOAM cavity and compared models by RMSE. Takao and Ii handle new cavity shapes by fine-tuning a PINN for each shape. Jangir et al. use Re as an input with sparse CFD data. What we add is a controlled comparison on shapes outside the training range, judged by more than RMSE.</p>
+ <h4>If asked</h4><ul><li><b>Is 6 mm/s comparable to our numbers?</b> Not directly: they forecast the next time step of a turbulent (RANS) case, inside their data range.</li></ul></aside>
+</section>
+
+<!-- 7 SETUP -->
+<section class="slide" data-sec="Setup">
+ <h1>Set-up: 16 OpenFOAM solutions in three strictly separated groups</h1>
+ <p class="lead">Problem, data and split</p>
+ <div class="row grow">
+  <svg viewBox="0 0 430 600" style="width:400px;flex:none;height:560px">
+   <defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#B4530F"/></marker>
+   <marker id="ak" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#1B2430"/></marker>
+   <marker id="am" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#5B6878"/></marker></defs>
+   <text x="215" y="30" text-anchor="middle" font-size="17" fill="#B4530F" font-weight="700">lid: u = U = 1 m/s, v = 0</text>
+   <line x1="100" y1="50" x2="330" y2="50" stroke="#B4530F" stroke-width="3" marker-end="url(#ar)"/>
+   <rect x="75" y="64" width="280" height="448" fill="#F4F6F8" stroke="#1B2430" stroke-width="5"/>
+   <line x1="75" y1="64" x2="355" y2="64" stroke="#B4530F" stroke-width="7"/>
+   <ellipse cx="215" cy="190" rx="95" ry="85" fill="none" stroke="#1B2430" stroke-width="2"/>
+   <path d="M 300 150 A 95 85 0 0 1 305 205" fill="none" stroke="#1B2430" stroke-width="2.5" marker-end="url(#ak)"/>
+   <text x="215" y="185" text-anchor="middle" font-size="16" fill="#1B2430" font-weight="700">primary vortex</text><text x="215" y="205" text-anchor="middle" font-size="14" fill="#5B6878">clockwise, ~0.2 m/s</text>
+   <ellipse cx="215" cy="400" rx="80" ry="68" fill="none" stroke="#5B6878" stroke-width="1.8" stroke-dasharray="5 4"/>
+   <path d="M 130 380 A 80 68 0 0 1 140 365" fill="none" stroke="#5B6878" stroke-width="2.2" marker-end="url(#am)"/>
+   <text x="215" y="398" text-anchor="middle" font-size="16" fill="#5B6878" font-weight="700">secondary vortex</text><text x="215" y="418" text-anchor="middle" font-size="14" fill="#5B6878">counter-clockwise, ~mm/s</text>
+   <line x1="45" y1="64" x2="45" y2="512" stroke="#5B6878" stroke-width="1.5"/><line x1="38" y1="64" x2="52" y2="64" stroke="#5B6878"/><line x1="38" y1="512" x2="52" y2="512" stroke="#5B6878"/>
+   <text x="30" y="292" text-anchor="middle" font-size="20" fill="#1B2430" font-style="italic" transform="rotate(-90 30 292)">H</text>
+   <line x1="75" y1="540" x2="355" y2="540" stroke="#5B6878" stroke-width="1.5"/><line x1="75" y1="533" x2="75" y2="547" stroke="#5B6878"/><line x1="355" y1="533" x2="355" y2="547" stroke="#5B6878"/>
+   <text x="215" y="566" text-anchor="middle" font-size="18" fill="#1B2430"><tspan font-style="italic">W</tspan> = 1 m</text>
+   <text x="380" y="300" text-anchor="middle" font-size="15" fill="#1B2430" transform="rotate(90 380 300)">no-slip walls: u = v = 0</text>
+   <text x="215" y="594" text-anchor="middle" font-size="14" fill="#5B6878">x → , y ↑ (origin at bottom-left)</text>
+  </svg>
+  <div class="col grow" style="gap:16px">
+   <div class="box"><p><b>Flow:</b> steady, 2-D, incompressible. W = 1 m, U = 1 m/s, ν = 0.01 m²/s, so <b>Re = UW/ν = 100</b> (laminar).</p>
+   <p style="margin-top:8px"><b>Data:</b> OpenFOAM run to t = 100 s (steady), 80 × 80 cells, so <b>6 400 velocity samples per shape</b>.</p></div>
+   <svg id="hwSvg" viewBox="0 0 1000 150" style="width:100%;height:150px"></svg>
+   <div class="row" style="gap:14px">
+    <div class="box grow"><h3 style="color:var(--mlp)">Training · 10 shapes</h3><p class="small">H/W 0.7 – 1.3. The only CFD data the models fit.</p></div>
+    <div class="box grow"><h3 style="color:#B7860B">Validation · 3 shapes</h3><p class="small">0.9, 1.1, 1.35. Only for early stopping and choosing the checkpoint.</p></div>
+    <div class="box grow"><h3 style="color:#C0392B">Test · 3 shapes</h3><p class="small">1.5, 1.6, 1.8. Never used for training or for choosing a model.</p></div>
+   </div>
+   <div class="box key"><p><b>Fair comparison.</b> Inputs (x, y, H/W) → outputs (u, v). Same network for all three models (4 hidden layers × 96 neurons, tanh), Adam optimiser, learning rate halved when validation stalls, early stopping, best-validation checkpoint, <b>3 random seeds</b> per model.</p></div>
+  </div>
+ </div>
+ <aside class="notes"><h4>Say (60 s)</h4><p>Classic lid-driven cavity: the lid moves at 1 m/s, the other walls are no-slip, Re = 100. We have 16 OpenFOAM solutions: 10 for training between 0.7 and 1.3, three validation shapes used only to stop training, and three test shapes that are taller than anything seen. All three models get the same network size, the same optimiser and stopping rule, and three random seeds each.</p>
+ <h4>If asked</h4><ul><li><b>Is the CFD converged?</b> Run to t = 100 s, well past steady state; the 80 × 80 mesh was checked against a finer mesh in our report.</li><li><b>Why 3 seeds?</b> Several seed-0 conclusions reversed once more seeds were added, so every number shown is a 3-seed mean (bars show min–max).</li></ul></aside>
+</section>
+
+<!-- 8 PHYSICS -->
+<section class="slide" data-sec="Methods">
+ <h1>The physics: mass and momentum are conserved, and the walls set the flow</h1>
+ <p class="lead">Steady incompressible Navier–Stokes equations; every term explained</p>
+ <div class="col" style="gap:26px">
+  <div class="eqrow">
+   <div class="eqname"><b>Continuity</b><span>mass conservation</span></div>
+   <div class="term" style="--c:var(--c1)"><div class="t"><span class="fr"><i>∂u</i><i>∂x</i></span></div><div class="l">horizontal stretching<small>how fast u changes along x</small></div></div>
+   <div class="op">+</div>
+   <div class="term" style="--c:var(--c2)"><div class="t"><span class="fr"><i>∂v</i><i>∂y</i></span></div><div class="l">vertical stretching<small>how fast v changes along y</small></div></div>
+   <div class="op">= 0</div>
+   <div class="box soft" style="margin-left:24px;max-width:520px"><p class="small"><b>Meaning:</b> the net flow out of any small box is zero, so fluid is never created or destroyed. Written ∇·<b>u</b> = 0 (“divergence-free”).</p></div>
+  </div>
+  <div class="eqrow">
+   <div class="eqname"><b>Momentum</b><span>Newton’s 2nd law per unit mass</span></div>
+   <div class="term" style="--c:var(--c1)"><div class="t">(<b>u</b>·∇)<b>u</b></div><div class="l">convection<small>the flow carries its own momentum</small></div></div>
+   <div class="op">+</div>
+   <div class="term" style="--c:var(--c2)"><div class="t">∇p</div><div class="l">pressure gradient<small>pushes fluid from high to low pressure</small></div></div>
+   <div class="op">=</div>
+   <div class="term" style="--c:var(--c3)"><div class="t">ν ∇²<b>u</b></div><div class="l">viscous diffusion<small>friction smooths out velocity differences</small></div></div>
+  </div>
+  <div class="box soft" style="margin:-10px 0 0 212px;padding:10px 18px"><p class="small"><b>x-component written out:</b> <span class="m" style="font-size:21px">u ∂u/∂x + v ∂u/∂y + ∂p/∂x = ν (∂²u/∂x² + ∂²u/∂y²)</span> &nbsp;·&nbsp; no ∂<b>u</b>/∂t term: the flow is steady</p></div>
+  <div class="eqrow">
+   <div class="eqname"><b>Boundaries</b><span>what the walls impose</span></div>
+   <div class="term" style="--c:var(--accent)"><div class="t">u = U, v = 0 &nbsp;(lid)</div><div class="l">the lid drags the fluid<small>top wall, y = H</small></div></div>
+   <div class="term" style="--c:var(--c6);margin-left:14px"><div class="t">u = v = 0 &nbsp;(other walls)</div><div class="l">no-slip, no flow through<small>left, right, bottom</small></div></div>
+   <div class="term" style="--c:var(--c4);margin-left:14px"><div class="t">Re = <span class="fr"><i>U W</i><i>ν</i></span> = 100</div><div class="l">Reynolds number<small>convection ÷ viscosity: low → laminar, steady</small></div></div>
+  </div>
+  <div class="box" style="padding:12px 18px"><p class="small"><b>Symbols:</b> <span class="m"><b>u</b> = (u, v)</span> velocity [m/s] · <span class="m">p</span> kinematic pressure (pressure ÷ density) [m²/s²] · <span class="m">ν</span> kinematic viscosity [m²/s] · <span class="m">∇ = (∂/∂x, ∂/∂y)</span> gradient · <span class="m">∇² = ∂²/∂x² + ∂²/∂y²</span> Laplacian (curvature of a field)</p></div>
+ </div>
+ <aside class="notes"><h4>Say (60 s)</h4><p>Two conservation laws. Continuity says what flows into a small box flows out: no fluid is created or lost. Momentum balances three effects: convection, the flow carrying its own momentum; the pressure gradient, which pushes fluid toward low pressure; and viscous diffusion, which smooths velocity differences. The lid drags the fluid; all other walls are no-slip. Re = 100 means viscosity is strong enough for a steady laminar flow.</p>
+ <h4>If asked</h4><ul><li><b>Why kinematic pressure?</b> Dividing by the constant density removes ρ from the equation; OpenFOAM’s incompressible solvers use the same convention.</li><li><b>Steady?</b> At Re = 100 the cavity flow reaches a steady state; our data are at t = 100 s.</li></ul></aside>
+</section>
+
+<!-- 9 MLP + PINN -->
+<section class="slide" data-sec="Methods">
+ <h1>Models 1 and 2: the same network; the PINN also penalises the equations</h1>
+ <p class="lead">What goes in, what comes out, and what each model is trained to minimise</p>
+ <svg id="netSvg" viewBox="0 0 1450 170" style="width:100%;height:170px;flex:none"></svg>
+ <div class="col" style="gap:18px;margin-top:10px">
+  <div class="eqrow">
+   <div class="eqname"><b class="k-mlp">MLP</b><span>data only</span></div>
+   <div class="term" style="--c:var(--mlp)"><div class="t">L<sub>MLP</sub> = ⟨ |<b>u</b><sub>NN</sub> − <b>u</b><sub>CFD</sub>|² ⟩</div><div class="l">data term<small>mean squared velocity error on random batches of 256 CFD cells</small></div></div>
+  </div>
+  <div class="eqrow compact">
+   <div class="eqname" style="width:150px"><b class="k-pinn">PINN</b><span>data + physics penalties</span></div>
+   <div class="term" style="--c:var(--mlp)"><div class="t">L<sub>data</sub></div><div class="l">fit the CFD<small>same as the MLP</small></div></div><div class="op">+</div>
+   <div class="term" style="--c:var(--c1)"><div class="t">λ<sub>c</sub>⟨(∇·<b>u</b>)²⟩</div><div class="l">continuity residual<small>mass created or lost</small></div></div><div class="op">+</div>
+   <div class="term" style="--c:var(--c3)"><div class="t">λ<sub>m</sub>⟨|(<b>u</b>·∇)<b>u</b> + ∇p − ν∇²<b>u</b>|²⟩</div><div class="l">momentum residual<small>how far from Navier–Stokes</small></div></div><div class="op">+</div>
+   <div class="term" style="--c:var(--accent)"><div class="t">λ<sub>b</sub>⟨|<b>u</b> − <b>u</b><sub>wall</sub>|²⟩</div><div class="l">wall term<small>lid speed, no-slip</small></div></div><div class="op">+</div>
+   <div class="term" style="--c:var(--c4)"><div class="t">λ<sub>ω</sub>⟨(ω − ω<sub>CFD</sub>)²⟩</div><div class="l">vorticity term<small>ω = ∂v/∂x − ∂u/∂y, local spin</small></div></div>
+  </div>
+ </div>
+ <div class="row" style="gap:14px;margin-top:16px">
+  <div class="box soft grow"><p class="small"><b>Residual</b> = what is left when the prediction is put into an equation; 0 means the equation is satisfied. <b>⟨·⟩</b> = mean over random points.</p></div>
+  <div class="box soft grow"><p class="small"><b>Weights</b> λ<sub>c</sub>, λ<sub>m</sub>, λ<sub>b</sub>, λ<sub>ω</sub> = 0.003, 0.0015, 0.03, 0.002 balance terms of very different size (λ<sub>c</sub>, λ<sub>m</sub>, λ<sub>b</sub> tuned: ×1, ×0.3, ×0.1 → ×0.3; λ<sub>ω</sub> not scaled).</p></div>
+  <div class="box key grow"><p class="small"><b>Physics points</b> (128 interior + 128 wall per step) take H/W anywhere in <b>0.7–2.0</b>: the equations are enforced on the test shapes too, <b>without their CFD data</b>. Derivatives by finite differences (h = 2 mm).</p></div>
+ </div>
+ <aside class="notes"><h4>Say (70 s)</h4><p>Both models take x, y and the shape H/W, scaled to about ±1, through four layers of 96 neurons. The outputs are multiplied by simple factors that vanish at the walls, so no fluid can pass through a wall. The MLP only fits the CFD velocities. The PINN adds four penalties: the continuity residual, the momentum residual, the wall speeds, and a match to the CFD vorticity. The key point: physics points are sampled on shapes up to H/W 2.0, so the equations act on the test shapes even though their data is never used.</p>
+ <h4>If asked</h4><ul><li><b>Why scale H/W as (H/W − 1)/0.2?</b> So the training range maps to about ±1.5, like the other inputs.</li><li><b>Where does p come from?</b> The PINN has a third output, pressure, learned only through the momentum residual (no pressure data).</li><li><b>Is using test shapes for physics points cheating?</b> No CFD labels from them are used; in practice you always know the geometry you want to predict.</li></ul></aside>
+</section>
+
+<!-- 10 PSI -->
+<section class="slide" data-sec="Methods">
+ <h1>Model 3 (ψ-PINN): mass conservation is built into the network, not added as a penalty</h1>
+ <p class="lead">The network predicts a stream function ψ; the velocity is derived from it</p>
+ <div class="col" style="gap:20px">
+  <div class="eqrow">
+   <div class="eqname"><b>① Output ψ</b><span>one number per point</span></div>
+   <div class="term" style="--c:var(--accent)"><div class="t">ψ = 16 x(1−x) η(1−η)</div><div class="l">zero on all four walls<small>η = y/H; no flow through any wall</small></div></div><div class="op">·</div>
+   <div class="term" style="--c:var(--psi)"><div class="t">N(x, y, H/W)</div><div class="l">network output<small>same 4 × 96 tanh network</small></div></div>
+   <div class="box soft" style="margin-left:24px;max-width:460px"><p class="small">Lines of constant ψ are <b>streamlines</b>; the flow rate between two of them equals the difference in ψ.</p></div>
+  </div>
+  <div class="eqrow">
+   <div class="eqname"><b>② Velocity</b><span>derivatives of ψ</span></div>
+   <div class="term" style="--c:var(--c2)"><div class="t">u = <span class="fr"><i>∂ψ</i><i>∂y</i></span>, &nbsp;v = −<span class="fr"><i>∂ψ</i><i>∂x</i></span></div><div class="l">velocity from ψ</div></div><div class="op">⇒</div>
+   <div class="term" style="--c:var(--c1)"><div class="t">∇·<b>u</b> = <span class="fr"><i>∂²ψ</i><i>∂x∂y</i></span> − <span class="fr"><i>∂²ψ</i><i>∂y∂x</i></span> = 0</div><div class="l">continuity holds exactly<small>for any network weights; no penalty needed</small></div></div>
+  </div>
+  <div class="eqrow">
+   <div class="eqname"><b>③ Physics</b><span>vorticity transport (curl of momentum: pressure drops out)</span></div>
+   <div class="term" style="--c:var(--c4)"><div class="t">ω = <span class="fr"><i>∂v</i><i>∂x</i></span> − <span class="fr"><i>∂u</i><i>∂y</i></span></div><div class="l">vorticity<small>local spin of the fluid</small></div></div><div class="op" style="width:20px"></div>
+   <div class="term" style="--c:var(--c1)"><div class="t"><b>u</b>·∇ω</div><div class="l">spin carried by the flow</div></div><div class="op">=</div>
+   <div class="term" style="--c:var(--c3)"><div class="t">ν ∇²ω</div><div class="l">spin spread by viscosity</div></div>
+  </div>
+  <div class="eqrow">
+   <div class="eqname"><b class="k-psi">Loss</b></div>
+   <div class="term" style="--c:var(--mlp)"><div class="t">L<sub>data</sub></div><div class="l">fit the CFD</div></div><div class="op">+</div>
+   <div class="term" style="--c:var(--accent)"><div class="t">1·L<sub>wall</sub></div><div class="l">lid speed, no-slip<small>tangential velocity at walls</small></div></div><div class="op">+</div>
+   <div class="term" style="--c:var(--c4)"><div class="t">0.05·L<sub>ω</sub></div><div class="l">match CFD vorticity<small>relative error</small></div></div><div class="op">+</div>
+   <div class="term" style="--c:var(--c3)"><div class="t">2·10⁻⁴ ⟨(<b>u</b>·∇ω − ν∇²ω)²⟩</div><div class="l">vorticity-transport residual<small>ramped in over the first 1 200 steps</small></div></div>
+  </div>
+ </div>
+ <div class="box key" style="margin-top:16px"><p class="small"><b>Differences from the PINN:</b> mass conservation is exact instead of penalised; no pressure output is needed; derivatives are exact (automatic differentiation); physics points over H/W 0.7–2.0 with a third in the bottom quarter of the cavity, where the slow vortices live.</p></div>
+ <aside class="notes"><h4>Say (70 s)</h4><p>The third model changes what the network predicts. It outputs a stream function ψ, multiplied by a factor that is zero on all walls. Velocity is taken as derivatives of ψ, and because mixed derivatives are equal, the divergence is exactly zero for any weights. Mass conservation is therefore not something the optimiser has to learn. For the momentum physics we use the vorticity-transport equation, the curl of momentum, in which pressure disappears.</p>
+ <h4>If asked</h4><ul><li><b>Why not also penalise momentum directly?</b> It would need a pressure output; vorticity transport carries the same information for 2-D incompressible flow without p.</li><li><b>Cost?</b> Fourth derivatives of ψ by automatic differentiation; trained on a free Colab T4 GPU; seed 0 early-stopped at 28 250 steps (cap 30 000).</li><li><b>What did we remove from the original version?</b> Fourier input features and extra lower-cavity weighting. A control run with them switched back on (seed 0) was better on validation (5.7/4.6/4.2 vs 8.3/6.3/5.4 mm/s) but worse on the test shapes (17.4 vs 12.1 mm/s at H/W 1.8).</li></ul></aside>
+</section>
+
+<!-- 11 METRICS -->
+<section class="slide" data-sec="Methods">
+ <h1>How we judge: five scores, each answering a different question</h1>
+ <p class="lead">All computed on the 80 × 80 OpenFOAM cells of each test shape</p>
+ <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px" class="grow metrics">
+  <div class="box"><h3>① RMSE: how big is the typical error?</h3><div class="plain" style="margin:10px 0">RMSE = √( <span class="fr"><i>1</i><i>N</i></span> Σ<sub>i</sub> |<b>u</b><sub>pred,i</sub> − <b>u</b><sub>CFD,i</sub>|² )</div><p class="small">N = 6 400 cells; <b>u</b><sub>pred</sub> network, <b>u</b><sub>CFD</sub> OpenFOAM. Squared errors make it <b>dominated by the fast flow</b> under the lid.</p></div>
+  <div class="box"><h3>② Slow-flow and corner error</h3><p class="small" style="margin-top:8px">The same RMSE, but only over cells where <span class="m">|<b>u</b><sub>CFD</sub>| &lt; 0.01 m/s</span> (slow flow), or over the two bottom-corner boxes. <b>Is the weak lower flow right?</b></p></div>
+  <div class="box"><h3>③ Vortex centres</h3><p class="small" style="margin-top:8px">Points where u = v = 0 and the flow rotates (the velocity gradient ∇<b>u</b> has complex eigenvalues). A vortex is <b>found</b> if a predicted centre lies within 0.1 m of OpenFOAM’s. <b>Is the structure right?</b></p></div>
+  <div class="box"><h3>④ Mass conservation</h3><div class="plain" style="margin:10px 0">RMS of ∇·<b>u</b> = ∂u/∂x + ∂v/∂y</div><p class="small">Derivatives of the model with a 2 mm central difference, at the 6 400 cell centres, walls excluded (3 % band) [1/s]; 0 = no fluid created or lost. <b>Does fluid appear or vanish?</b></p></div>
+  <div class="box" style="grid-column:span 2"><h3>⑤ Particle test: does the field move fluid correctly?</h3>
+   <div class="row" style="gap:20px;margin-top:6px"><div class="grow"><p class="small">2 000 particles seeded evenly, moved by <span class="m">d<b>x</b>/dt = <b>u</b>(<b>x</b>)</span> for 100 s (midpoint rule, Δt = 0.05 s). Then count particles in 10 × 18 boxes (at H/W 1.8).</p>
+   <div class="plain" style="margin:8px 0;font-size:22px">unevenness = <span class="fr"><i>std(counts)</i><i>mean(counts)</i></span> &nbsp;&nbsp; emptied = % of boxes with &lt; 25 % of the mean</div></div>
+   <div style="width:330px"><p class="small">A field that is not divergence-free has hidden <b>sources and sinks</b>: particles pile up or vanish. OpenFOAM itself gives ≈ <b>0.5</b> (real slow regions + finite particle count), so <b>0.5 is the target, not 0</b>.</p></div></div></div>
+ </div>
+ <aside class="notes"><h4>Say (60 s)</h4><p>RMSE is the usual score, but because errors are squared, it is dominated by the fast lid region. So we add four scores: error in the slow flow and corners; whether the vortex centres are in the right place; whether mass is conserved; and a particle test. The particle test asks the practical question for ventilation: if we release tracer particles, does the predicted flow spread them like the real one? OpenFOAM itself scores about 0.5, which is our target.</p>
+ <h4>If asked</h4><ul><li><b>Why 0.01 m/s?</b> 1 % of the lid speed; it isolates the secondary vortex and corners.</li><li><b>Particle interpolation?</b> Bilinear on the same 80 × 80 grid for every model and for OpenFOAM, so the comparison is fair.</li><li><b>Why 100 s?</b> Long enough for several turns of the primary vortex (≈ 4–5 s per turn) and for slow regions to show trapping.</li></ul></aside>
+</section>
+
+<!-- 12 RMSE -->
+<section class="slide" data-sec="Results">
+ <h1>Result 1: by RMSE alone, the best model depends on how far we extrapolate</h1>
+ <p class="lead">Velocity RMSE on the three unseen shapes (bars = mean of 3 seeds, whiskers = min–max)</p>
+ <div class="row grow">
+  <div class="col grow"><canvas id="cRmse" class="chart" style="height:560px"></canvas></div>
+  <div class="col" style="width:400px;flex:none;gap:14px">
+   <div class="box"><div class="stat"><div class="v k-mlp">5.4 <span style="font-size:22px">mm/s</span></div><div class="d">H/W 1.5: the <b>MLP</b> is best (ψ-PINN 7.3, PINN 8.8). Near the data, fitting data wins.</div></div></div>
+   <div class="box"><div class="stat"><div class="v k-psi">−27 %</div><div class="d">H/W 1.8: the <b>ψ-PINN</b> is best (13.3 vs 18.2 mm/s for the MLP)</div></div></div>
+   <div class="box"><div class="stat"><div class="v" style="color:var(--muted)">11.7–16.0</div><div class="d">but the ψ-PINN’s three seeds spread widely at 1.8 (mm/s)</div></div></div>
+   <div class="box key"><p class="small">If we stopped here, we would choose the MLP for H/W 1.5–1.6. The next three slides show why that would be a mistake.</p></div>
+  </div>
+ </div>
+ <aside class="notes"><h4>Say (50 s)</h4><p>First the standard score. Near the training range, at 1.5, the data-only MLP has the lowest RMSE. As we go further, its error grows fastest, and at 1.8 the ψ-PINN is 27 % better. The plain PINN is never the best by RMSE. So RMSE gives a mixed answer, and would pick the MLP for the nearer shapes. Now let’s look at what these fields actually look like.</p>
+ <h4>If asked</h4><ul><li><b>Is the ψ-PINN gain significant with 3 seeds?</b> At 1.8 its worst seed (16.0) is still better than the MLP’s best (17.1), so yes for this comparison; at 1.5–1.6 the MLP is better.</li><li><b>Why is the PINN worse than the MLP near data?</b> The penalties pull against the data fit; the weight cannot be tuned on validation (backup).</li></ul></aside>
+</section>
+
+<!-- 13 FIELDS -->
+<section class="slide" data-sec="Results">
+ <h1>Result 2: only the ψ-PINN puts the lower vortex in the right place</h1>
+ <div class="ctl" id="fCtl" style="margin:2px 0 10px"></div>
+ <div class="panels" id="fPanels" style="grid-template-columns:repeat(4,1fr);height:440px;flex:none"></div>
+ <div class="row" style="gap:16px;margin-top:14px;align-items:stretch">
+  <div class="box soft" style="width:330px;flex:none"><p class="small"><b>Lower vortex found</b> within 0.1 m of OpenFOAM’s, over 3 shapes × 3 seeds</p><div class="legendrow" style="margin-top:10px;gap:14px"><span>○ OpenFOAM centre</span><span style="color:#E0322D">✚ model centre</span></div></div>
+  <div class="box grow"><div class="stat"><div class="v k-psi">7 / 9</div><div class="d"><b>ψ-PINN</b>: all seeds at H/W 1.5 and 1.6, one of three at 1.8</div></div></div>
+  <div class="box grow"><div class="stat"><div class="v k-pinn">1 / 9</div><div class="d"><b>PINN</b>: always has one, but 0.17–0.66 m away in 8 of 9 cases</div></div></div>
+  <div class="box grow"><div class="stat"><div class="v k-mlp">0 / 9</div><div class="d"><b>MLP</b>: wrong place, and in 3 of 9 cases no lower vortex at all</div></div></div>
+ </div>
+ <aside class="notes"><h4>Say (60 s)</h4><p>Here is the lower half of the cavity, computed live from the trained networks. White circles are OpenFOAM’s vortex centres, red crosses the model’s. At 1.6, the MLP has the right colours near the top but its lower vortex is in the wrong place or missing. The ψ-PINN puts it within a few centimetres in all three seeds at 1.5 and 1.6, and in one of three seeds at 1.8. Counting all cases: ψ-PINN 7 of 9, PINN 1 of 9, MLP 0 of 9.</p>
+ <h4>If asked</h4><ul><li><b>The ψ-PINN has extra crosses near the walls?</b> Yes: 1–3 small spurious eddies, a known downside. Some are the real bottom-corner eddies slightly displaced.</li><li><b>Switch to “error” view</b> to see where each model’s error lives.</li></ul></aside>
+</section>
+
+<!-- 14 SLOW -->
+<section class="slide" data-sec="Results">
+ <h1>Result 3: in the slow flow, the ψ-PINN cuts the error about 3× and conserves mass</h1>
+ <div class="ctl" id="lowCtl" style="margin:2px 0 10px"></div>
+ <div class="row grow">
+  <div class="col grow"><canvas id="cLow" class="chart" style="height:560px"></canvas></div>
+  <div class="col" style="width:400px;flex:none;gap:12px">
+   <p class="small" style="font-weight:700;color:var(--ink)">Mass conservation: RMS of ∇·u in the interior, mean of the test shapes (1/s)</p>
+   <div class="box"><div class="stat"><div class="v k-mlp" id="divMlp">0.078</div><div class="d">MLP: fluid created/lost everywhere</div></div></div>
+   <div class="box"><div class="stat"><div class="v k-pinn" id="divPinn">0.048</div><div class="d">PINN: penalty reduces it by about 40 %</div></div></div>
+   <div class="box"><div class="stat"><div class="v k-psi" id="divPsi">0.0002</div><div class="d">ψ-PINN: zero by construction (what is left is the error of the 2 mm finite-difference estimate)</div></div></div>
+  </div>
+ </div>
+ <aside class="notes"><h4>Say (50 s)</h4><p>Now the scores that look at the slow flow. In the slow region and the bottom corners, the ψ-PINN error is about three times smaller than the MLP’s at every test shape. Over the whole lower-cavity box the MLP is still slightly better at 1.5, but the ψ-PINN wins at 1.8. On the right, mass conservation: the MLP and PINN create and destroy fluid; the ψ-PINN does not.</p>
+ <h4>If asked</h4><ul><li><b>Why is divergence not exactly 0?</b> For every model we estimate the derivatives with a central difference of the network itself (2 mm step) at the cell centres. Its exact divergence is 0; the 0.0002 left is the error of that estimate (curvature of the field over 2 mm, 32-bit numbers).</li><li><b>Is a divergence of 0.05 1/s large?</b> Compared with speeds of mm/s in the lower half, yes: over 1 m it is a source of order cm/s.</li></ul></aside>
+</section>
+
+<!-- 15 PARTICLES -->
+<section class="slide" data-sec="Results">
+ <h1>Result 4: release particles; only the ψ-PINN moves fluid like OpenFOAM</h1>
+ <div class="ctl" id="pCtl" style="margin:2px 0 10px"></div>
+ <div class="row grow" style="gap:20px">
+  <div class="panels grow" id="pPanels" style="grid-template-columns:repeat(4,1fr)"></div>
+  <div class="col" style="width:400px;flex:none"><canvas id="cPart" class="chart" style="height:430px"></canvas>
+   <div class="box key"><p class="small">Cavity area emptied (mean of the test shapes): OpenFOAM <b>6 %</b>, <span class="k-psi">ψ-PINN 8 %</span>, <span class="k-pinn">PINN 26 %</span>, <span class="k-mlp">MLP 41 %</span>.</p></div></div>
+ </div>
+ <aside class="notes"><h4>Say (60 s, press “Release”)</h4><p>We release 2 000 particles evenly and let each predicted flow carry them for 100 seconds. In OpenFOAM they stay spread out. In the MLP field they collect into a few lines and leave large empty regions: these are the sinks and sources of a non-conserving field. The PINN is better but still uneven. The ψ-PINN looks like OpenFOAM: unevenness 0.5 against 0.5, at every test shape and every seed.</p>
+ <h4>If asked</h4><ul><li><b>Is this just the RMSE again?</b> No: at 1.5 the MLP has the lowest RMSE but the worst particles (1.3 vs 0.5). Transport depends on derivatives of the velocity, not only on its values.</li></ul></aside>
+</section>
+
+<!-- 16 WHY -->
+<section class="slide" data-sec="Analysis">
+ <h1>Why RMSE picked the wrong model, and why physics helped</h1>
+ <p class="lead">Understanding the results</p>
+ <div class="row grow" style="gap:34px">
+  <div class="col grow">
+   <h3 style="font-size:22px;margin:0">RMSE is blind to the slow flow</h3>
+   <div class="row" style="gap:14px">
+    <div class="box soft grow"><div class="stat"><div class="v" style="color:var(--accent)">40 %</div><div class="d">of the area at H/W 1.8 is slower than 1 cm/s</div></div></div>
+    <div class="box soft grow"><div class="stat"><div class="v" style="color:var(--accent)">11 %</div><div class="d">of the MLP’s squared error comes from that 40 %</div></div></div>
+   </div>
+   <div class="box"><p>Squared errors are dominated by the fast lid region. A model can be badly wrong across 40 % of the cavity, in exactly the region that controls mixing and ventilation, and still have the lowest RMSE.</p></div>
+   <div class="box"><p><b>Validation could not warn us either.</b> The validation shapes (0.9–1.35) lie inside the training range, so they reward interpolation: there the MLP is best and the ψ-PINN worst (backup slide).</p></div>
+  </div>
+  <div class="col grow">
+   <h3 style="font-size:22px;margin:0">Why physics helps on unseen shapes</h3>
+   <div class="box"><p><b>1 · Data stops at H/W 1.3; physics does not.</b> The equations are enforced up to H/W 2.0, so the model is constrained exactly where we test it.</p></div>
+   <div class="box"><p><b>2 · Transport depends on derivatives.</b> Small velocity errors with the wrong gradients create sources and sinks (∇·u ≠ 0); particles pile up or vanish. The stream function rules this out for every shape.</p></div>
+   <div class="box"><p><b>3 · Built in beats penalised.</b> The PINN’s penalties compete with the data fit and need a weight that validation cannot choose. The ψ-PINN removes divergence with no weight to tune and needs no pressure.</p></div>
+  </div>
+ </div>
+ <aside class="notes"><h4>Say (70 s)</h4><p>Why did RMSE mislead us? At 1.8, 40 % of the cavity is slow, yet only 11 % of the MLP’s squared error comes from there. The score is dominated by the fast region, so a model can get the lower cavity wrong and still win. Validation did not help either because those shapes are inside the training range. Physics helps for three reasons: it acts where there is no data; transport depends on derivatives, which only conservation controls; and building the constraint into the network avoids the tug-of-war of penalty weights.</p>
+ <h4>If asked</h4><ul><li><b>Would a relative or log RMSE fix this?</b> Partly; that is what our slow-flow score is. But the particle test also checks gradients, which no pointwise score does.</li></ul></aside>
+</section>
+
+<!-- 17 ANSWER -->
+<section class="slide" data-sec="Analysis">
+ <h1>Answer: physics helps where data cannot reach, so choose the model by the job</h1>
+ <p class="lead">Scorecard on the three test shapes (mean of 3 seeds; darker = better rank)</p>
+ <table class="score num" id="score"></table>
+ <div class="row" style="gap:16px;margin-top:20px">
+  <div class="box grow" style="border-top:5px solid var(--mlp)"><h3 class="k-mlp">MLP</h3><p class="small">Pointwise velocity close to the training shapes (lowest RMSE at H/W 1.5–1.6). Not for transport or vortex structure.</p></div>
+  <div class="box grow" style="border-top:5px solid var(--pinn)"><h3 class="k-pinn">PINN</h3><p class="small">Most repeatable between seeds and better than the MLP in slow flow and transport, but never the best: penalties trade accuracy for physics.</p></div>
+  <div class="box grow" style="border-top:5px solid var(--psi)"><h3 class="k-psi">ψ-PINN</h3><p class="small">Transport, mixing and ventilation, vortex structure, and the furthest extrapolation (best RMSE at 1.8). Watch the seed spread and the small extra eddies.</p></div>
+ </div>
+ <div class="box key" style="margin-top:16px"><p><b>Yes, physics helps on unseen shapes</b>, but only scores that look at the slow flow and at transport show it. Building the physics into the network (ψ-PINN) helped most.</p></div>
+ <aside class="notes"><h4>Say (50 s)</h4><p>Putting it together: the MLP wins only the near-data RMSE columns. The ψ-PINN wins RMSE at 1.8, the slow flow, the corners, mass conservation and the particle test. The PINN is the most repeatable between seeds but never best. So the answer to our question is yes: physics helps on unseen shapes, provided we measure what matters, and the built-in approach helps most.</p></aside>
+</section>
+
+<!-- 18 LIMITS -->
+<section class="slide" data-sec="Outlook">
+ <h1>Limitations and future work</h1>
+ <p class="lead">Both follow directly from what we did and saw</p>
+ <div class="row grow" style="gap:34px">
+  <div class="col grow">
+   <h3 style="font-size:22px;margin:0 0 4px">Limitations</h3>
+   <ul class="clean">
+    <li><b>One flow family:</b> 2-D, steady, Re = 100, one shape parameter; test shapes only up to H/W 1.8.</li>
+    <li><b>Seed spread:</b> ψ-PINN RMSE at 1.8 ranges 11.7–16.0 mm/s; the lower vortex is found in 1 of 3 seeds there.</li>
+    <li><b>Spurious eddies:</b> the ψ-PINN adds 1–3 small extra vortex centres near the walls.</li>
+    <li><b>Near the data</b> the ψ-PINN is less accurate than the MLP (H/W 1.5 and the validation shapes).</li>
+    <li><b>Reference:</b> scores are against an 80 × 80 OpenFOAM solution; its own grid error is not included.</li>
+    <li><b>Only 3 seeds</b> per model: enough to reverse seed-0 conclusions, not for firm statistics.</li>
+   </ul>
+  </div>
+  <div class="col grow">
+   <h3 style="font-size:22px;margin:0 0 4px">Future work</h3>
+   <ul class="clean">
+    <li><b>Seed ensembles:</b> average the 3 trained ψ-PINNs to reduce the spread at 1.8 (no extra training).</li>
+    <li><b>Adaptive physics points</b> in the lower cavity, where the residual is largest (Wu et al. 2023).</li>
+    <li><b>Few-shot fine-tuning</b> on a new shape with a handful of CFD points (Takao &amp; Ii 2025).</li>
+    <li><b>Re as a second input</b> (Jangir et al. 2026): a surrogate over shape and speed.</li>
+    <li><b>Open-top street canyon</b> with incoming wind: the particle test becomes a pollutant residence-time test.</li>
+    <li><b>Use a transport score for model selection</b>, not only for evaluation.</li>
+   </ul>
+  </div>
+ </div>
+ <aside class="notes"><h4>Say (45 s)</h4><p>Limitations: one Reynolds number and one shape parameter, test shapes up to 1.8, a visible seed spread for the ψ-PINN, and small spurious eddies. Future work follows from that: seed ensembles, adaptive physics points in the lower cavity, fine-tuning with a few CFD points, Re as an extra input, and finally the open-top street canyon, which is where this project is heading.</p></aside>
+</section>
+
+<!-- 19 CONCLUSION -->
+<section class="slide dark" data-sec="">
+ <div style="margin-top:40px;font-size:15px;letter-spacing:2.5px;text-transform:uppercase;color:#F3B37E;font-weight:700">Conclusions</div>
+ <h1 style="font-size:46px;margin-top:20px">What we learned</h1>
+ <div class="col" style="gap:22px;margin-top:30px;max-width:1300px">
+  <div class="row" style="gap:22px"><div style="font-size:54px;font-weight:800;color:#F3B37E;width:60px">1</div><p style="font-size:24px;line-height:1.45">RMSE alone would have chosen the data-only MLP near the training shapes, yet its lower vortex is wrong in every case and its particles pile up (unevenness up to 2.5 vs 0.5).</p></div>
+  <div class="row" style="gap:22px"><div style="font-size:54px;font-weight:800;color:#F3B37E;width:60px">2</div><p style="font-size:24px;line-height:1.45">Physics helps where data is missing: the ψ-PINN cuts slow-flow and corner errors about 3×, conserves mass exactly, finds the lower vortex in 7 of 9 cases and moves particles like OpenFOAM.</p></div>
+  <div class="row" style="gap:22px"><div style="font-size:54px;font-weight:800;color:#F3B37E;width:60px">3</div><p style="font-size:24px;line-height:1.45">How the physics is added matters: built into the network (stream function) worked better than as penalties in the loss (PINN).</p></div>
+ </div>
+ <div style="margin-top:60px;font-size:30px;font-family:Georgia,serif">Thank you. Questions?</div>
+ <aside class="notes"><h4>Say (30 s)</h4><p>Three messages: RMSE alone would have picked the wrong model; physics helps exactly where data is missing; and building physics into the network works better than penalising it. Thank you.</p></aside>
+</section>
+
+<!-- 20 REFERENCES -->
+<section class="slide" data-sec="Outlook">
+ <h1>References</h1>
+ <ol class="col" style="gap:12px;padding-left:24px;margin:14px 0 0;font-size:18px;line-height:1.45;color:#2A3441;max-width:1350px">
+  <li>M. Raissi, P. Perdikaris, G.E. Karniadakis. Physics-informed neural networks: a deep learning framework for solving forward and inverse problems involving nonlinear partial differential equations. <i>J. Comput. Phys.</i> 378 (2019) 686–707.</li>
+  <li>C. Rao, H. Sun, Y. Liu. Physics-informed deep learning for incompressible laminar flows. <i>Theor. Appl. Mech. Lett.</i> 10 (2020) 207–212.</li>
+  <li>L. Sun, H. Gao, S. Pan, J.-X. Wang. Surrogate modeling for fluid flows based on physics-constrained deep learning without simulation data. <i>Comput. Methods Appl. Mech. Eng.</i> 361 (2020) 112732.</li>
+  <li>P.A. Costa Rocha, S.J. Johnston, V. Oliveira Santos, A.A. Aliabadi, J.V.G. Thé, B. Gharabaghi. Deep neural network modeling for CFD simulations: benchmarking the Fourier neural operator on the lid-driven cavity case. <i>Appl. Sci.</i> 13 (2023) 3165.</li>
+  <li>R. Takao, S. Ii. Fine-tuning physics-informed neural networks for cavity flows using coordinate transformation. arXiv:2508.01122 (2025).</li>
+  <li>A. Jangir, R. Clements, R. Goyal, G. Tabor. Sparse-supervised hybrid parameterized physics-informed neural networks for incompressible flows across Reynolds numbers. arXiv:2602.04670 (2026).</li>
+  <li>C. Wu, M. Zhu, Q. Tan, Y. Kartha, L. Lu. A comprehensive study of non-adaptive and residual-based adaptive sampling for physics-informed neural networks. <i>Comput. Methods Appl. Mech. Eng.</i> 403 (2023) 115671. <span class="muted">(future work)</span></li>
+  <li>D.P. Kingma, J. Ba. Adam: a method for stochastic optimization. <i>ICLR</i> 2015. <span class="muted">(optimiser)</span></li>
+ </ol>
+ <aside class="notes"><h4>Note</h4><p>Only papers used in the methods, compared with, or cited for future work.</p></aside>
+</section>
+
+<!-- CONTRIBUTIONS -->
+<section class="slide" data-sec="Outlook">
+ <h1>Contributions</h1>
+ <p class="lead">Who did what in this project</p>
+ <div class="row" style="gap:26px;margin-top:6px">
+  <div class="box grow" style="border-top:6px solid var(--mlp);padding:24px 28px">
+   <div style="font-size:30px;font-family:Georgia,serif">Rami Hassbini</div>
+   <ul class="clean" style="margin-top:14px">
+    <li><b>OpenFOAM CFD data:</b> set up and ran the lid-driven cavity cases for all 16 shapes, giving the reference solutions used for training, validation and testing.</li>
+    <li><b>Baseline models:</b> built the first versions of the MLP and the PINN.</li>
+   </ul>
+  </div>
+  <div class="box grow" style="border-top:6px solid var(--pinn);padding:24px 28px">
+   <div style="font-size:30px;font-family:Georgia,serif">Mohammad Hani</div>
+   <ul class="clean" style="margin-top:14px">
+    <li><b>Improving the results:</b> tried different strategies and models to enhance the predictions (training to convergence, physics on unseen shapes, lid-corner weighting, network size, physics weights, and other model variants).</li>
+   </ul>
+  </div>
+ </div>
+ <div class="box key" style="margin-top:22px;padding:22px 28px;border-left-color:var(--psi)">
+  <div style="font-size:26px;font-family:Georgia,serif;margin-bottom:10px">Together</div>
+  <ul class="clean">
+   <li><b>Stream-function PINN (ψ-PINN):</b> developed, trained and evaluated the final model.</li>
+   <li><b>New evaluation metrics:</b> slow-flow and corner errors, vortex centres, mass conservation and the particle test, to decide which model is really best.</li>
+  </ul>
+ </div>
+ <aside class="notes"><h4>Say (20 s)</h4><p>Rami produced the OpenFOAM data and the baseline MLP and PINN. Hani tried different strategies and models to improve the results. Together we built the stream-function PINN and the new metrics that showed which model is really best.</p></aside>
+</section>
+
+<!-- B1 VALIDATION -->
+<section class="slide backup" data-sec="Backup">
+ <h1>Backup: would the validation shapes have picked the right model? No</h1>
+ <p class="lead">Velocity RMSE on the validation shapes (inside the training range) vs the test shapes</p>
+ <div class="row grow">
+  <div class="col grow"><canvas id="cVal" class="chart" style="height:560px"></canvas></div>
+  <div class="col" style="width:420px;flex:none;gap:14px">
+   <div class="box"><p>On validation shapes (0.9, 1.1, 1.35) the ranking is <span class="k-mlp">MLP</span> &lt; <span class="k-pinn">PINN</span> &lt; <span class="k-psi">ψ-PINN</span> at 0.9 and 1.1.</p></div>
+   <div class="box"><p>On the furthest test shape (1.8) it is reversed: <span class="k-psi">ψ-PINN</span> is best.</p></div>
+   <div class="box key"><p class="small">Validation inside the training range measures interpolation. Extrapolation needs its own check, or physics-based scores such as the particle test, which need no extra CFD.</p></div>
+  </div>
+ </div>
+ <aside class="notes"><h4>Use if asked</h4><p>“How did you choose models without looking at the test set?” Training used validation only for stopping. This slide shows validation ranks the models in the opposite order to the far test shape, which is itself a finding.</p></aside>
+</section>
+
+<!-- B3 TRAINING -->
+<section class="slide backup" data-sec="Backup">
+ <h1>Backup: training details of the three models</h1>
+ <table class="num" style="margin-top:8px">
+  <tr><th style="width:230px"></th><th class="k-mlp" style="color:var(--mlp)">MLP</th><th style="color:var(--pinn)">PINN</th><th style="color:var(--psi)">ψ-PINN</th></tr>
+  <tr><td><b>Network</b></td><td colspan="3">4 hidden layers × 96 neurons, tanh; inputs z = (2x − 1, 2y/H − 1, (H/W − 1)/0.2)</td></tr>
+  <tr><td><b>Output</b></td><td>u, v (third output unused)</td><td>u, v, p</td><td>ψ (one value)</td></tr>
+  <tr><td><b>Hard constraints</b></td><td colspan="2">u = 4x(1 − x)·N<sub>u</sub>, v = 4η(1 − η)·N<sub>v</sub>: no flow through walls</td><td>ψ = 16x(1 − x)η(1 − η)·N: no flow through walls + exact continuity</td></tr>
+  <tr><td><b>Loss</b></td><td>data</td><td>data + 0.003 continuity + 0.0015 momentum + 0.03 wall + 0.002 vorticity</td><td>data + 1 wall + 0.05 vorticity (relative) + 2·10⁻⁴ vorticity transport</td></tr>
+  <tr><td><b>Physics points</b></td><td>none</td><td>128 interior + 128 wall per step, H/W ∈ [0.7, 2.0]</td><td>384 interior (⅓ in bottom quarter) + 256 wall per step, H/W ∈ [0.7, 2.0]</td></tr>
+  <tr><td><b>Derivatives</b></td><td>–</td><td>central finite differences, h = 2 mm</td><td>automatic differentiation (exact)</td></tr>
+  <tr><td><b>Data batch</b></td><td>256 cells</td><td>256 cells</td><td>1 024 cells</td></tr>
+  <tr><td><b>Optimiser</b></td><td colspan="3">Adam; learning rate halved after 1 500 steps without 0.1 % validation gain; stop at lr &lt; 2·10⁻⁵ or 4 000 steps after the best; best-validation checkpoint (cap 30–40 k steps)</td></tr>
+  <tr><td><b>Lid corners</b></td><td>–</td><td>not down-weighted</td><td>physics and wall terms down-weighted by min(1, d/0.1)² near the two singular lid corners</td></tr>
+  <tr><td><b>Seeds / hardware</b></td><td colspan="2">3 seeds, CPU</td><td>3 seeds, free Colab T4 GPU (cap 30 000 steps; seed 0 stopped at 28 250)</td></tr>
+ </table>
+ <aside class="notes"><h4>Use if asked</h4><p>Lid corners: the lid moves while the side walls are still, so velocity jumps there; the equations are singular and dominated the physics loss, hence the soft down-weighting within 0.1 m in the ψ-PINN (tested for the PINN in V6 Step 4 but not kept).</p></aside>
+</section>
+
+</div>
+<div id="nav"><button id="prev">◀</button><button id="cnt">1</button><button id="next">▶</button><button id="nb">Notes</button><button id="fs">⛶</button></div>
+<script id="payload" type="application/json">/*PAYLOAD*/</script>
+<script>
+/*ENGINE*/
+/*DECK*/
+</script></body></html>

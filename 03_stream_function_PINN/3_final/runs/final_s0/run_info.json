@@ -1,0 +1,82 @@
+{
+ "stop_info": {
+  "schedule": "plateau",
+  "max_steps": 30000,
+  "adam_steps_run": 28750,
+  "best_step_adam": 27250,
+  "best_val_adam": 2.282832792843692e-05,
+  "lr_halvings": [
+   [
+    6500,
+    0.0015
+   ],
+   [
+    8500,
+    0.00075
+   ],
+   [
+    11000,
+    0.000375
+   ],
+   [
+    19000,
+    0.0001875
+   ],
+   [
+    21750,
+    9.375e-05
+   ],
+   [
+    23750,
+    4.6875e-05
+   ],
+   [
+    25750,
+    2.34375e-05
+   ],
+   [
+    28750,
+    1.171875e-05
+   ]
+  ],
+  "adam_seconds": 13888.084652921001,
+  "final_best_step": 27250,
+  "final_best_val": 2.282832792843692e-05,
+  "total_seconds": 13888.093050779
+ },
+ "args": {
+  "csv": "data/snapshots.csv",
+  "output": "/content/drive/MyDrive/psi_final_runs/final_s0",
+  "steps": 6000,
+  "lbfgs_steps": 0,
+  "seed": 0,
+  "width": 96,
+  "depth": 4,
+  "lr": 0.003,
+  "batch": 1024,
+  "n_pde": 384,
+  "w_pde": 0.0002,
+  "w_bc": 1.0,
+  "w_vort": 0.05,
+  "w_rel": 0.0,
+  "lower_share": 0.0,
+  "pde_warmup": 0.2,
+  "extra_pde_ar": [],
+  "no_hard_bc": false,
+  "threads": 1,
+  "pde_mode": "range",
+  "pde_lo": 0.7,
+  "pde_hi": 2.0,
+  "pde_exclude": 0.0,
+  "schedule": "plateau",
+  "max_steps": 30000,
+  "val_every": 250,
+  "reduce_patience": 1500,
+  "stop_patience": 4000,
+  "lr_min": 2e-05,
+  "pde_warmup_steps": 1200,
+  "corner_soft": 0.1,
+  "device": "cuda",
+  "fourier": 0
+ }
+}

@@ -1,0 +1,106 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.2cm,top=0.9cm,bottom=0.9cm]{geometry}
+\usepackage{amsmath,amssymb,bm,booktabs,xcolor,titlesec,enumitem}
+\usepackage[T1]{fontenc}\usepackage{lmodern}
+\titleformat{\section}{\normalsize\bfseries\color[HTML]{1B2430}}{\thesection}{0.5em}{}
+\titlespacing*{\section}{0pt}{5pt}{2pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{2pt}
+\setlength{\abovedisplayskip}{3pt}\setlength{\belowdisplayskip}{3pt}
+\setlength{\abovedisplayshortskip}{2pt}\setlength{\belowdisplayshortskip}{2pt}
+\newcommand{\avg}[1]{\big\langle #1\big\rangle}
+\definecolor{pinn}{HTML}{12877A}\definecolor{psi}{HTML}{7A4FB0}
+\pagestyle{empty}
+\begin{document}\small
+\begin{center}{\large\bfseries PINN vs.\ stream-function PINN ($\psi$-PINN): the mathematics in the two training codes}\\[1pt]
+{\small MECH 798M $\cdot$ lid-driven cavity, $W=1$\,m, $U=1$\,m/s, $\nu=0.01$\,m$^2$/s, $Re=100$ $\cdot$ codes: \texttt{train\_v6f.py}, \texttt{train\_psi\_final.py}}\end{center}
+
+\section{Common network}
+Both models use the same tanh network $N_{\bm\theta}$ (4 hidden layers $\times$ 96) on the scaled inputs, with $\eta=y/H$ and $g=H/W$:
+\[
+\mathbf z=\big(2x-1,\;2\eta-1,\;(g-1)/0.2\big),\qquad
+\mathbf h_0=\mathbf z,\quad \mathbf h_\ell=\tanh(\mathbf W_\ell\mathbf h_{\ell-1}+\mathbf b_\ell)\;(\ell=1..4),\quad N_{\bm\theta}=\mathbf W_5\mathbf h_4+\mathbf b_5 .
+\]
+They differ in \emph{what the output means} and \emph{how derivatives are obtained}.
+
+\section{\color{pinn}PINN: velocity and pressure as outputs, physics as penalties}
+\textbf{Output} $N_{\bm\theta}=(N_u,N_v,N_p)\in\mathbb R^3$, with walls imposed by multiplication (no flow through any wall):
+\[u=4x(1-x)\,N_u,\qquad v=4\eta(1-\eta)\,N_v,\qquad p=N_p .\]
+\textbf{Derivatives: central finite differences} of the network ($h=2$\,mm), for $f\in\{u,v,p\}$ at a physics point $\mathbf x$:
+\[
+D_xf=\frac{f(\mathbf x+h\mathbf e_x)-f(\mathbf x-h\mathbf e_x)}{2h},\quad
+\Delta_hf=\frac{f(\mathbf x\pm h\mathbf e_x)+f(\mathbf x\pm h\mathbf e_y)-4f(\mathbf x)}{h^2}\;\;(\text{sum of the four neighbours}).
+\]
+\textbf{Residuals} (zero if the equation holds):
+\[
+r_c=D_xu+D_yv,\qquad
+\mathbf r_m=u\,D_x\mathbf u+v\,D_y\mathbf u+\nabla_h p-\nu\,\Delta_h\mathbf u,\qquad
+\omega_h=D_xv-D_yu .
+\]
+\textbf{Loss} ($\avg{\cdot}$ = mean over random points; physics points with $H/W\in[0.7,2.0]$):
+\[
+\mathcal L_{\text{PINN}}=\underbrace{\avg{|\mathbf u-\mathbf u_{\text{CFD}}|^2}}_{\text{data}}
++\underbrace{\lambda_c\avg{r_c^2}}_{\text{continuity}}
++\underbrace{\lambda_m\avg{|\mathbf r_m|^2}}_{\text{momentum}}
++\underbrace{\lambda_b\avg{|\mathbf u-\mathbf u_{\text{wall}}|^2}}_{\text{lid, no-slip}}
++\underbrace{\lambda_\omega\avg{(\omega_h-\omega_{\text{CFD}})^2}}_{\text{vorticity}},
+\]
+$(\lambda_c,\lambda_m,\lambda_b,\lambda_\omega)=(0.003,\,0.0015,\,0.03,\,0.002)$. Mass conservation is only \emph{encouraged}: nothing forces $r_c=0$, and the optimiser
+trades $\lambda_c\avg{r_c^2}$ against the data term (measured: RMS $\nabla\!\cdot\mathbf u\approx0.048$\,s$^{-1}$ on the test shapes).\\
+\textbf{Weight gradient (NumPy, by hand).} $\mathcal L$ depends on the outputs $\mathbf o_k=N_{\bm\theta}(\mathbf z_k)$ at the stencil points
+$\mathbf x,\mathbf x\pm h\mathbf e_x,\mathbf x\pm h\mathbf e_y$, so
+$\displaystyle\frac{\partial\mathcal L}{\partial\bm\theta}=\sum_k\frac{\partial\mathcal L}{\partial\mathbf o_k}\,\frac{\partial\mathbf o_k}{\partial\bm\theta}$:
+the factors $\partial\mathcal L/\partial\mathbf o_k$ are written out by hand from the formulas above, e.g.\
+$\partial\avg{r_c^2}/\partial u(\mathbf x+h\mathbf e_x)=2r_c/(2h\,n)$, and $\partial\mathbf o_k/\partial\bm\theta$ is ordinary backpropagation.
+
+\section{\color{psi}$\bm\psi$-PINN: a stream function as output, continuity built in}
+\textbf{Output} one scalar, multiplied by a function that vanishes on all four walls:
+\[
+\psi(x,y)=B(x,\eta)\,N_{\bm\theta}(\mathbf z),\qquad B=16\,x(1-x)\,\eta(1-\eta),\qquad
+u=\frac{\partial\psi}{\partial y},\qquad v=-\frac{\partial\psi}{\partial x}.
+\]
+\textbf{Continuity holds identically.} Because $\psi$ is smooth ($\tanh\in C^\infty$, so mixed derivatives commute):
+\[
+\nabla\!\cdot\mathbf u=\frac{\partial}{\partial x}\frac{\partial\psi}{\partial y}-\frac{\partial}{\partial y}\frac{\partial\psi}{\partial x}=0\quad\text{for every }\bm\theta .
+\]
+\textbf{Walls.} On $x=0$, $\psi(0,y)=0$ for all $y$, so $u=\partial_y\psi=0$; likewise $v=-\partial_x\psi=0$ on $y=0$ and $y=H$: no flow through any wall,
+for every $\bm\theta$. The tangential (lid, no-slip) values are still a loss term.\\
+\textbf{Physics without pressure.} Taking the curl of the momentum equation removes $p$ ($\nabla\times\nabla p=\mathbf 0$):
+\[
+\omega=\frac{\partial v}{\partial x}-\frac{\partial u}{\partial y}=-\nabla^2\psi,\qquad
+r_\omega=u\frac{\partial\omega}{\partial x}+v\frac{\partial\omega}{\partial y}-\nu\nabla^2\omega\qquad(\nabla^2\omega=-\nabla^4\psi:\text{ 4th derivatives of }\psi).
+\]
+\textbf{Loss} (no continuity term exists; $w_{\text{pde}}$ ramped $0\to2\cdot10^{-4}$ over 1\,200 steps):
+\[
+\mathcal L_{\psi}=\avg{|\mathbf u-\mathbf u_{\text{CFD}}|^2}
++1.0\avg{|\mathbf u-\mathbf u_{\text{wall}}|^2}
++0.05\avg{\Big(\tfrac{\omega-\omega_{\text{CFD}}}{0.3+|\omega_{\text{CFD}}|}\Big)^{2}}
++2\!\cdot\!10^{-4}\avg{r_\omega^2}.
+\]
+
+\section{Automatic differentiation (how \texttt{torch.autograd.grad} gets $\partial\psi/\partial x$ exactly)}
+Every layer has a known derivative, so the chain rule gives exact derivatives with respect to the inputs. Propagating
+$\dot{\mathbf h}_\ell=\partial\mathbf h_\ell/\partial x$ through the network:
+\[
+\dot{\mathbf h}_0=\frac{\partial\mathbf z}{\partial x}=(2,0,0),\qquad
+\dot{\mathbf h}_\ell=\big(1-\mathbf h_\ell^{\,2}\big)\odot\big(\mathbf W_\ell\,\dot{\mathbf h}_{\ell-1}\big),\qquad
+\frac{\partial N}{\partial x}=\mathbf W_5\dot{\mathbf h}_4,\qquad
+\frac{\partial\psi}{\partial x}=\frac{\partial B}{\partial x}N+B\,\frac{\partial N}{\partial x}
+\]
+(for $y$: $\dot{\mathbf h}_0=(0,2/H,0)$). PyTorch records these operations (the computational graph) and evaluates the same chain rule backwards;
+the result is exact up to round-off, with no step size. \texttt{create\_graph=True} keeps each derivative as part of the graph, so it can be
+differentiated again ($u\to\omega\to\nabla\omega\to\nabla^2\omega$) and, finally, \texttt{loss.backward()} gives $\partial\mathcal L_\psi/\partial\bm\theta$
+through all of these derivatives.
+
+\section{Summary}
+\vspace{-2pt}
+{\small\begin{tabular}{@{}lll@{}}\toprule
+ & \textcolor{pinn}{\bfseries PINN} & \textcolor{psi}{\bfseries $\psi$-PINN}\\\midrule
+Output & $(N_u,N_v,N_p)\to(u,v,p)$ & $N\to\psi\to(u,v)=(\partial_y\psi,-\partial_x\psi)$\\
+No flow through walls & built in ($4x(1-x)$, $4\eta(1-\eta)$) & built in ($B=0$ on walls)\\
+Mass conservation $\nabla\!\cdot\mathbf u=0$ & penalty $\lambda_c\avg{r_c^2}$, approximate & identity, exact for all $\bm\theta$\\
+Momentum & Navier--Stokes residual, needs $p$ & vorticity transport, no $p$\\
+Spatial derivatives & finite differences, error $\mathcal O(h^2)$ & automatic differentiation, exact\\
+Weight gradients & hand-written chain rule (NumPy) & \texttt{loss.backward()} (PyTorch)\\
+Measured RMS $\nabla\!\cdot\mathbf u$ (test shapes) & $0.048$\,s$^{-1}$ & $\approx2\cdot10^{-4}$\,s$^{-1}$ (error of the 2\,mm check itself)\\\bottomrule
+\end{tabular}}
+\end{document}

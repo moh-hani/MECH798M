@@ -1,0 +1,82 @@
+{
+ "stop_info": {
+  "schedule": "plateau",
+  "max_steps": 30000,
+  "adam_steps_run": 28250,
+  "best_step_adam": 26750,
+  "best_val_adam": 1.1940649528696667e-05,
+  "lr_halvings": [
+   [
+    3750,
+    0.0015
+   ],
+   [
+    7500,
+    0.00075
+   ],
+   [
+    10000,
+    0.000375
+   ],
+   [
+    13000,
+    0.0001875
+   ],
+   [
+    15500,
+    9.375e-05
+   ],
+   [
+    17000,
+    4.6875e-05
+   ],
+   [
+    24750,
+    2.34375e-05
+   ],
+   [
+    28250,
+    1.171875e-05
+   ]
+  ],
+  "adam_seconds": 8252.76989179998,
+  "final_best_step": 26750,
+  "final_best_val": 1.1940649528696667e-05,
+  "total_seconds": 8252.796144699998
+ },
+ "args": {
+  "csv": "data\\snapshots.csv",
+  "output": "runs\\control_fourier_lower_s0",
+  "steps": 6000,
+  "lbfgs_steps": 0,
+  "seed": 0,
+  "width": 96,
+  "depth": 4,
+  "lr": 0.003,
+  "batch": 1024,
+  "n_pde": 384,
+  "w_pde": 0.0002,
+  "w_bc": 1.0,
+  "w_vort": 0.05,
+  "w_rel": 0.1,
+  "lower_share": 0.5,
+  "pde_warmup": 0.2,
+  "extra_pde_ar": [],
+  "no_hard_bc": false,
+  "threads": 10,
+  "pde_mode": "range",
+  "pde_lo": 0.7,
+  "pde_hi": 2.0,
+  "pde_exclude": 0.0,
+  "schedule": "plateau",
+  "max_steps": 30000,
+  "val_every": 250,
+  "reduce_patience": 1500,
+  "stop_patience": 4000,
+  "lr_min": 2e-05,
+  "pde_warmup_steps": 1200,
+  "corner_soft": 0.1,
+  "device": "cpu",
+  "fourier": 5
+ }
+}
