@@ -83,16 +83,29 @@ Final & Three-model comparison & \psim{} best at 1.8, in slow flow and tracers; 
 \textbf{Decision.} Keep the full loss. The vorticity weight (0.002) was carried unchanged into every later PINN and was never ablated; we list this as an open question.
 
 \subsection{V4: transient prediction}
-\textbf{What we tried.} Time as a log-scaled input and the unsteady momentum residual (time stencil 0.02\,s); eleven snapshots per geometry at 10\,s intervals from the six original cases (105{,}600 space--time records).
+\textbf{Question.} Can the same networks also predict how the flow develops from rest, so that one surrogate covers the start-up as well as the steady state?
 
-\textbf{Result.} Over all evaluated times at $g=1.5$ the PINN error was 0.0593\,m/s against 0.0759 for the MLP ($-21.8\%$), but the corner error rose from 0.0319 to 0.0408, and the 10\,s sampling limited conclusions about the start-up (Figure~\ref{fig:v4}).
+\textbf{What we tried.} We used the transient export of the six original $40\times40$ cases: eleven snapshots per geometry at $t=0,10,\dots,100$\,s (105{,}600 space--time records). Training used $g=0.8$, 1.0 and 1.2, validation 0.9 and 1.1, and $g=1.5$ was the regression geometry. Time entered as a fourth input through $\log(1+t)$, mapped to $[-1,1]$. Both networks had three 64-unit $\tanh$ layers with outputs $(u,v,p)$, the same initialization and the same supervised batches, with extra samples at $t=0$ and $t=10$\,s, and 3{,}000 Adam steps. The PINN loss added continuity (0.01), wall (0.1), the \emph{unsteady} momentum residual including $\partial\vel/\partial t$ (0.005), the vorticity target (0.002) and a pressure gauge ($10^{-4}$), with a 2\,mm spatial and 0.02\,s temporal stencil. The weights were fixed in advance and not tuned on $g=1.5$. One seed was run.
 
-\textbf{Decision.} The time dimension made the geometry question harder to isolate and multiplied the cost. We returned to the steady state for the geometry study and kept the transient results as a side result.
+\textbf{Result.} Averaged over the eleven stored times at $g=1.5$, the PINN error was 0.0593\,m/s against 0.0759 for the MLP ($-21.8\%$; relative $L_2$ 29.8\% against 38.2\%), but its bottom-corner error was higher (0.0408 against 0.0319). The PINN was more accurate at every stored time (Figure~\ref{fig:v4t}). Three observations shaped what we did next:
+\begin{itemize}\itemsep1pt
+\item \emph{The data contain almost no transient.} The OpenFOAM flow is already steady at $t=10$\,s: the mean speed is 0.1308\,m/s at 10\,s against 0.1312 at 100\,s, and the maximum speed is identical to three decimals. The dataset is therefore one rest state plus ten near-copies of the steady field, and the 0--10\,s start-up has no interior labels. The model is not verified there, and its $t=0$ field is not exactly at rest (maximum speed 0.13\,m/s for the MLP, 0.11 for the PINN).
+\item \emph{The networks invent a time dependence.} Although the CFD field does not change after 10\,s, both models drift with $t$: the MLP error rises from 0.073\,m/s at 40\,s to 0.081 at 100\,s and its maximum speed falls from 0.64 to 0.57\,m/s (CFD 0.88). The time input gave the networks a degree of freedom the physics does not have. The PINN drifts less (0.058 to 0.061), possibly because its unsteady momentum residual penalizes a time derivative that the steady flow does not have.
+\item \emph{Both runs were still improving.} The best checkpoint was the last step for both models (validation MSE $1.4\times10^{-3}$ for the MLP, $6.7\times10^{-4}$ for the PINN). This was the first sign of the under-training that V6 Step~1 later exposed. The PINN took about three times longer per run (14\,s against 4.6\,s).
+\end{itemize}
+
+\textbf{Decision.} With 10\,s sampling the transient question could not be answered from these data, and adding time made the geometry question harder to isolate. We returned to the steady state for the geometry study and kept V4 as a side result. A proper transient study would need snapshots every 0.1--0.5\,s during the first 10\,s (the later $80\times80$ campaign saved a snapshot every second).
 
 \begin{figure}[H]
 \centering
 \includegraphics[width=.66\linewidth]{S_V4_snapshots.png}
 \caption{V4 at $g=1.5$: OpenFOAM, MLP and PINN at $t=0$, 10, 20 and 100\,s.}\label{fig:v4}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=.72\linewidth]{S_V4_timeseries.png}
+\caption{V4 at $g=1.5$: mean speed, maximum speed, kinetic energy and vector RMSE of OpenFOAM, the MLP and the PINN at the eleven stored times.}\label{fig:v4t}
 \end{figure}
 
 \subsection{V5: sixteen geometries and three seeds}
@@ -239,15 +252,6 @@ The three final models share inputs, network size, data and stopping rule, with 
 \caption{Final models at $g=1.8$, seed 0: speed on a logarithmic scale, streamlines, OpenFOAM centres (circles) and model centres (crosses).}\label{fig:fields18}
 \end{figure}
 
-\subsection{Errors found and corrected}
-\begin{itemize}\itemsep1pt
-\item \textbf{Weight-saving bug} (Step 11): output layer stored under the wrong name for two runs; evaluation redone with the corrected layout.
-\item \textbf{Stage summary figure}: listed the V5 MLP RMSE at $g=1.5$ as 0.03030; the correct value is 0.03830.
-\item \textbf{Presentation methods slide}: listed the PINN vorticity weight as 0.0006 (as if scaled by $s=0.3$); the code uses 0.002, unscaled. A backup slide stated that the final PINN used lid-corner weighting; it did not. Both were corrected against the training command and code.
-\item \textbf{Divergence description}: an early slide described the metric as a mean absolute divergence on the CFD grid; the code computes the RMS of a 2\,mm central difference of the model, excluding a 3\% wall band. The text was corrected to match the code.
-\item \textbf{Literature}: an incorrect journal attribution for Takao and Ii and an inaccurate title for Jangir et al.\ were corrected after checking the arXiv records; papers that were cited but not used were removed.
-\end{itemize}
-
 \subsection{What we did not do}
 A streamfunction network trained on data only (``$\psi$-MLP'') would separate exact continuity from the vorticity-transport loss; we estimated its cost and postponed it. An ablation of the vorticity target, a fresh OpenFOAM geometry never inspected during development ($g=1.7$ or 2.0), a mesh check at $g=1.8$, adaptive placement of physics points \cite{wu} and the open-top street canyon of the proposal also remain to be done.
 
@@ -274,7 +278,7 @@ We used one LLM assistant, Claude (Anthropic), in several chat sessions. The tab
 10 & Metrics & How do we judge the lower vortex and transport? & 0.1\,m vortex-centre matching; tracer protocol with OpenFOAM control; analysis of why RMSE favours the MLP. & Yes. Central to the paper.\\
 11 & Post-hoc & Would averaging seeds help? & Ensemble of the three seeds, reported separately from the comparison. & Yes, as a post-hoc check only.\\
 12 & Analysis & Could we build a streamfunction MLP? & Yes; gave a cost estimate and offered a short trial run. & No. Postponed for time.\\
-13 & Writing & Presentation, interactive lab, report & Drafted slides, figures and text from our results; later found the slide errors listed above. & Yes, after our review and corrections.\\
+13 & Writing & Presentation, interactive lab, report & Drafted slides, figures and text from our results; later found slide errors, which we corrected. & Yes, after our review and corrections.\\
 
 
 

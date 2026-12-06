@@ -82,5 +82,5 @@ The held-out shapes were never used for training or checkpoint selection, but se
 
 - Only the weights of the models used in the final comparison are included; the run archives of all intermediate V6 experiments (about 65 MB, with predictions) are not.
 - The PyTorch checkpoints (`.pt`) can be converted to NumPy (`.npz`) without PyTorch: `python pt_to_npz.py path/to/V6_PINN.pt` in `02_V6_experiments_and_evaluation`.
-- An LLM assistant (Claude) was used for parts of the code, experiment suggestions and editing; every consultation is logged in Appendix A.13 of the paper.
+- An LLM assistant (Claude) was used for parts of the code, experiment suggestions and editing; every consultation is logged in Appendix A.12 of the paper.
 - **Licence:** none. All rights reserved by the authors. The code and data may be viewed; please contact the authors before reusing them.
